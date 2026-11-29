@@ -1,4 +1,4 @@
-"""Druzhok: publish a website from the workspace through druzhok, with the tenant key.
+"""Fork: publish a website from the workspace through the host service, with the tenant key.
 
 Tools and not a skill calling curl, because a terminal command should not need the key.
 The limits and refused paths mirror ruoc-gateway's site API, so a bot hears why here and
@@ -31,7 +31,7 @@ _MAX_DEPTH = 16
 _MAX_PATH_BYTES = 512
 _MAX_SEGMENT_BYTES = 200
 _MAX_SKIPPED_SHOWN = 10
-# Connect to druzhok on this machine; it answers after the gateway has unpacked.
+# Connect to the host service on this machine; it answers after the gateway has unpacked.
 _TIMEOUT = httpx.Timeout(connect=10.0, read=180.0, write=180.0, pool=10.0)
 
 _LIMITS_TEXT = "A site can hold 100 files and 50 MB; an account can hold 5 sites and 200 MB."
@@ -70,7 +70,7 @@ class _Scan:
 
 @no_cache_check_fn
 def _sites_enabled() -> bool:
-    return get_secret("DRUZHOK_SITES_ENABLED") == "1"
+    return get_secret("HERMES_SITES_ENABLED") == "1"
 
 
 def _site_dir(site: str) -> Path:

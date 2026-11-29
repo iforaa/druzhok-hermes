@@ -62,7 +62,7 @@ class Druzhok:
 @pytest.fixture
 def druzhok(monkeypatch):
     server = Druzhok()
-    monkeypatch.setenv("DRUZHOK_SITES_ENABLED", "1")
+    monkeypatch.setenv("HERMES_SITES_ENABLED", "1")
     monkeypatch.setenv("FIRECRAWL_API_URL", server.url)
     monkeypatch.setenv("FIRECRAWL_API_KEY", KEY)
     yield server
@@ -92,15 +92,15 @@ def entries(request):
 @pytest.mark.parametrize("value", [None, "", "0", "true", "yes"])
 def test_no_tools_and_no_schema_unless_the_env_is_exactly_1(monkeypatch, value):
     if value is None:
-        monkeypatch.delenv("DRUZHOK_SITES_ENABLED", raising=False)
+        monkeypatch.delenv("HERMES_SITES_ENABLED", raising=False)
     else:
-        monkeypatch.setenv("DRUZHOK_SITES_ENABLED", value)
+        monkeypatch.setenv("HERMES_SITES_ENABLED", value)
     assert not SITE_TOOLS & tool_names(["hermes-telegram"])
     assert not SITE_TOOLS & tool_names(["sites"])
 
 
 def test_env_on_offers_both_tools_in_a_dm_with_no_saved_list(monkeypatch):
-    monkeypatch.setenv("DRUZHOK_SITES_ENABLED", "1")
+    monkeypatch.setenv("HERMES_SITES_ENABLED", "1")
     enabled = _get_platform_tools({}, "telegram")
     assert "sites" in enabled
     assert SITE_TOOLS <= tool_names(enabled)
@@ -135,7 +135,7 @@ def resolve_for_group(config, override):
     ],
 )
 def test_saved_list_or_override_without_sites_keeps_site_tools_out_of_a_group_turn(monkeypatch, config, override):
-    monkeypatch.setenv("DRUZHOK_SITES_ENABLED", "1")
+    monkeypatch.setenv("HERMES_SITES_ENABLED", "1")
     enabled = resolve_for_group(config, override)
     assert "sites" not in enabled
     assert not SITE_TOOLS & tool_names(enabled)
