@@ -1,4 +1,4 @@
-"""Druzhok: the Telegram adapter's last gate for a local file, however a delivery path got here.
+"""Fork: the Telegram adapter's last gate for a local file, however a delivery path got here.
 
 Telegram DM ids are positive integers, so any other chat is a group or channel, and it gets no local
 file except a picture ``group_delivery`` approved for that chat while that reply's attachments go out

@@ -26,7 +26,7 @@ Hardening invariants — each guards a real failure; don't weaken without answer
 - Catch-up window = half the period, clamped to 120s–2h, or the job's `grace_minutes` when set
   (`0` = never catch up — a real value, never "unset": `0 == False`); 120s grace for one-shots at
   create/update/resume. Run-time retire window = `oneshot_late_run_seconds()`
-  (`HERMES_CRON_ONESHOT_LATE_S`, druzhok patch, min 120s) — intentional, not a regression.
+  (`HERMES_CRON_ONESHOT_LATE_S`, fork patch, min 120s) — intentional, not a regression.
 - **A pinned `timezone` owns the whole path, not just the compute.** `compute_next_run` resolves
   *job pin → profile zone*, and every `next_run_at` write site must pass the pin (`cron/jobs.py`
   call sites, `quota_hold.plan_hold`, `unreachable_retry.will_retry`, `extra_fire.settle`); one missed site is a burst

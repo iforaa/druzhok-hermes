@@ -180,7 +180,7 @@ class GatewaySessionAgentMixin:
             session_db=getattr(runner._session_db, "_db", runner._session_db),
             # Reload from disk — do not reuse the startup snapshot.
             # See #60955.
-            # Druzhok: a group turn cannot fail over onto a runtime the limits do not reach.
+            # Fork: a group turn cannot fail over onto a runtime the limits do not reach.
             fallback_model=None if api_runtime_locked() or limited else self._runner._refresh_fallback_model(),
             skip_context_files=skip_context_files,
             # Keep the persona even with minimal context: soul identity is one small file.

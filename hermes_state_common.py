@@ -294,7 +294,7 @@ def _sql_session_last_active_by_id(session_id_expr: str) -> str:
 # v33: data-only — re-tag delegate subagent rows that lost ``_delegate_from`` (see _run_data_migrations).
 SCHEMA_VERSION = 33
 
-# Druzhok: a Telegram session whose text session_search never returns. Same meaning as
+# Fork: a Telegram session whose text session_search never returns. Same meaning as
 # gateway.group_limits: anything but a DM. An empty chat type counts as a group unless chat_id proves a
 # DM (Telegram DM ids are positive, group ids negative); rows older than these columns have neither.
 TELEGRAM_KNOWN_GROUP_SQL = """(s.source = 'telegram' AND (

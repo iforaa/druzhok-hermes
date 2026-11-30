@@ -41,7 +41,7 @@ _FEISHU_TOOLS = [
     "feishu_doc_read", "feishu_drive_list_comments", "feishu_drive_list_comment_replies",
     "feishu_drive_reply_comment", "feishu_drive_add_comment",
 ]
-_SITES_TOOLS = ["site_publish", "site_delete"]  # Druzhok: each is off until DRUZHOK_SITES_ENABLED=1 (tools/site_tools.py)
+_SITES_TOOLS = ["site_publish", "site_delete"]  # Fork: each is off until HERMES_SITES_ENABLED=1 (tools/site_tools.py)
 
 
 def _ts(description, tools=(), includes=(), **extra):
