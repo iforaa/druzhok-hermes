@@ -394,12 +394,19 @@ class PluginContext(PluginCapabilityCtxMixin):
     # manager's home, never the active profile's (#65593 constraint).
     def inject_message(
         self, content: str, role: str = "user", *, session_key: str | None = None,
-        origin: Mapping[str, Any] | None = None,
+        origin: Mapping[str, Any] | None = None, ref: str | None = None,
     ) -> bool:
         """Queue *content* for a session (``session_key``) or a chat in this plugin's own profile
-        (``origin``); ``True`` means a host accepted it. Contract: plugins_injection.py, plugin docs."""
+        (``origin``); ``True`` means a host accepted it. A gateway turn started from it reports *ref*
+        back as ``on_turn_complete``'s ``injected_ref``. Contract: plugins_injection.py, plugin docs."""
         from hermes_cli.plugins_injection import inject_plugin_message
-        return inject_plugin_message(self, content, role, session_key=session_key, origin=origin)
+        return inject_plugin_message(self, content, role, session_key=session_key, origin=origin, ref=ref)
+
+    def gateway_injector_ready(self) -> bool:
+        """Whether a live messaging gateway accepts ``inject_message`` now: True once the gateway
+        publishes its injector, False again after it shuts down. A method, not a property, so the
+        plugin host (``plugins.isolation: host``) forwards it like every other ctx call."""
+        return self._manager.has_gateway_message_injector
 
     def session_cwd(self) -> str:
         """The calling session's recorded cwd, never the gateway's own (``plugin_session``)."""
