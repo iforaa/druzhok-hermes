@@ -123,6 +123,7 @@ def _enqueue(profile: str, context: contextvars.Context, *item: Any) -> None:
         worker = _workers.get(profile)
         if worker is None or not worker[0].is_alive():
             backlog: queue.SimpleQueue[tuple[contextvars.Context, tuple[Any, ...]]] = queue.SimpleQueue()
+            # health: allow HX012 -- shared by turns of many contexts: each call runs in its own copied context (_drain)
             thread = threading.Thread(target=_drain, args=(backlog,), name="hermes-turn-complete", daemon=True)
             thread.start()
             worker = _workers[profile] = (thread, backlog)
