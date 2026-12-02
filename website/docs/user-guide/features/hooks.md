@@ -473,6 +473,7 @@ Payload fields below are the exact event-specific fields supplied by each call s
 | `transform_api_error_classification` | Transform | On each failed provider attempt, at the top of the built-in classifier; all callbacks run, then the first dict with a valid `reason` wins (run-all-then-pick-first), and skipped valid results log a runtime warning. Python plugins only. | `provider`, `model`, `status_code`, `error_type`, `error_code`, `error_message`, `error_body`, `error`, `approx_tokens`, `context_length`, `num_messages` | `error_message` and `error_body` may contain raw provider/user data. |
 | `on_session_start` | Observer | First turn of a new session; return ignored. | `session_id`, `model`, `platform` | Identifiers and routing metadata only. |
 | `on_session_open` | Observer | Once each time a client creates or opens a local session (CLI, TUI, Desktop, ACP, kanban/A2A workers), in the gateway under the session's profile, before its first turn; never for messaging chats. Timeout-bounded; return ignored. | `session_id`, `platform`, `reason` (`create` or `resume`) | Session identifiers only. |
+| `on_turn_complete` | Observer | Once per run of a finished gateway turn, wherever the platform adapter's `on_processing_complete` fires (after the reply is sent, streamed or final text plus attachments, or when there was none; on failure; on cancel; for a drained follow-up and a producer turn) and for a plugin-injected turn the session authority ran. Delivered in order on the profile's observer thread, never awaited by the turn. Timeout-bounded; return ignored. | `platform`, `chat_id`, `chat_type`, `user_id`, `outcome` (`success`, `failure` or `cancelled`), `injected_by`, `injected_ref` | Chat and user identifiers and a plugin id; no message body. |
 | `on_session_end` | Observer | Canonically at each turn finalization; CLI/TUI exits have additional reduced legacy shapes. Return ignored. | Canonical: `session_id`, `task_id`, `turn_id`, `completed`, `failed`, `interrupted`, `turn_exit_reason`, `model`, `platform`; exit paths may add `reason`/`api_request_id` and omit fields. | IDs, model/platform, and outcome; canonical payload has no message body. |
 | `on_session_finalize` | Observer | CLI/TUI/gateway teardown through `finalize_session`; gateway shutdown may finalize without a reset. Return ignored. | Surface-dependent `session_id`, `platform`, optionally `reason`, `old_session_id`, `new_session_id` | Session and routing identifiers. |
 | `on_session_reset` | Observer | CLI/TUI session boundary and gateway after the replacement session exists; return ignored. | CLI: `session_id`, `platform`, `reason`; TUI: `session_id`, `platform`; gateway: those plus `reason`, `old_session_id`, `new_session_id` | Session and routing identifiers. |
@@ -986,6 +987,44 @@ def warm(session_id, platform, reason, **kwargs):
 
 def register(ctx):
     ctx.register_hook("on_session_open", warm)
+```
+
+---
+
+### `on_turn_complete`
+
+Fires once a messaging gateway turn is over: after its reply was sent when it has one, or as soon as a failed or cancelled run ends. Use it for work that must come after the bot's answer, for example telling an outside service that the chat is free, or noting that a turn the plugin injected has run.
+
+**Callback signature:**
+
+```python
+def my_callback(platform: str, chat_id: str, chat_type: str, user_id: str | None, outcome: str,
+                injected_by: str | None, injected_ref: str | None, **kwargs):
+```
+
+| Parameter | Type | Description |
+|-----------|------|-------------|
+| `platform` | `str` | The adapter's platform: `telegram`, `discord`, ... |
+| `chat_id` | `str` | The chat the turn ran in |
+| `chat_type` | `str` | `dm`, `group`, `channel` or `thread` |
+| `user_id` | `str \| None` | Who the turn ran as |
+| `outcome` | `str` | `success`, `failure` or `cancelled` |
+| `injected_by` | `str \| None` | The id of the plugin whose `ctx.inject_message` started this turn, else `None` |
+| `injected_ref` | `str \| None` | The `ref` that plugin passed to `inject_message`, so it can tell its injected turns apart; else `None` |
+
+**Fires:** In the gateway, from the platform adapter whenever its `on_processing_complete` lifecycle hook fires: after the final text and attachments were sent (or streamed), for an empty reply, when the run raised, when it was cancelled, for a queued follow-up the runner drained (there it fires before the outer path sends that follow-up's unstreamed text or attachments), and for a session producer. A turn a plugin injected fires it with `injected_by` and `injected_ref` set: one the session authority runs as its own queued turn after its reply's send (or when its run failed or was cancelled; `success` only for a turn that ran, never for a notice the gateway answered instead, such as the active-session limit), one drained in-band as a follow-up on its own. An injected turn cancelled before it started, or whose adapter went away, never fires. Once per run of a turn: a cancel arriving after the success report does not report again. Calls are delivered in completion order on the profile's observer thread, each under its turn's profile and secrets; the turn never waits for them. Errors are logged and never reach the turn. A profile with no plugin consuming it queues nothing.
+
+**Return value:** Ignored.
+
+**Example — tell a service the chat is free:**
+
+```python
+def done(platform, chat_id, chat_type, outcome, **kwargs):
+    if outcome == "success":
+        _queue.put(chat_id)  # hand slow work to your own thread; don't block here
+
+def register(ctx):
+    ctx.register_hook("on_turn_complete", done)
 ```
 
 ---

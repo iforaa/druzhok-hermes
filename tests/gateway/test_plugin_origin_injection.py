@@ -55,7 +55,9 @@ def _write_home(home, marker: str) -> None:
     (home / "config.yaml").write_text(yaml.safe_dump({
         "plugins": {"entries": {PLUGIN: {"allow_gateway_injection": True}}},
     }), encoding="utf-8")
-    (home / ".env").write_text(f"TELEGRAM_ALLOWED_USERS=u1\nPROBE_MARKER={marker}\n", encoding="utf-8")
+    # This fork admits a Telegram group only when it is on the approved list (gateway/group_limits.py).
+    (home / ".env").write_text(f"TELEGRAM_ALLOWED_USERS=u1\nHERMES_GROUP_CHATS=100,101,200,999\n"
+                               f"PROBE_MARKER={marker}\n", encoding="utf-8")
 
 
 def _context(home) -> tuple[PluginContext, PluginManager]:

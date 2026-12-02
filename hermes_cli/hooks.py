@@ -121,6 +121,9 @@ _DEFAULT_PAYLOADS = {
     },
     "on_session_start": {"session_id": "test-session"},
     "on_session_open": {"session_id": "test-session", "platform": "cli", "reason": "create"},
+    "on_turn_complete": {"platform": "telegram", "chat_id": "123456789", "chat_type": "dm",
+                         "user_id": "123456789", "outcome": "success", "injected_by": None,
+                         "injected_ref": None},
     "on_session_end": {
         "session_id": "test-session", "task_id": "test-task", "turn_id": "test-turn",
         "completed": True, "failed": False, "interrupted": False,
