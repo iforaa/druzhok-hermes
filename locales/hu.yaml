@@ -42,6 +42,7 @@ approval:
     second_one: "{count} másodperc"
     second_other: "{count} másodperc"
 gateway:
+  storage_file_refused: "Nincs elég hely a fájlnak: {limit_mb} MB-ból {free_mb} MB szabad. Töröld a felesleges fájlokat, majd küldd el újra."
   approval_expired: "⚠️ A jóváhagyás lejárt (az ügynök már nem vár). Kérd meg az ügynököt, hogy próbálja újra."
   draining: "⏳ {count} aktív ügynök befejezésére várunk az újraindítás előtt..."
   goal_cleared: "✓ A cél törölve."

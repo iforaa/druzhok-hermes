@@ -437,6 +437,7 @@ from gateway.config import Platform, PlatformConfig
 from gateway.platforms.helpers import fence_state_after, typing_metadata_for_turn
 from gateway.platforms.base_post_delivery import run_post_delivery_callback
 from gateway.platforms.base_processing_hooks import reaction_ack, report_turn_complete, turn_started
+from gateway.platforms.base_storage_guard import MediaRefused, read_and_cache_guarded, reserve_inbound_media
 from gateway.platforms.base_exec_approval import (
     approval_timeout_seconds, ea_action_labels, ea_default_reason_text, ea_header_text,
     ea_reason_label_text, ea_smart_deny_line_text, exec_approval_cmd_budget, format_approval_deadline_line,
@@ -639,9 +640,10 @@ async def cache_image_from_bytes_async(data: bytes, ext: str = ".jpg") -> str:
 
 
 async def _cache_media_from_url(url: str, ext: str, retries: int, *, media_type: str, accept: str,
-                                cache_fn, log_label: str) -> str:
+                                cache_fn, log_label: str, inbound: bool = False) -> str:
     """Shared downloader behind ``cache_*_from_url``: SSRF-checked (pre-flight + per-redirect;
-    raises ValueError), size-capped, linear-backoff retries on timeouts / 429 / 5xx."""
+    raises ValueError), size-capped, linear-backoff retries on timeouts / 429 / 5xx. ``inbound``:
+    a user's file, so the incoming-file guard asks for room first (never for an outbound send)."""
     from tools.url_safety import create_ssrf_safe_async_client, is_safe_url
     import httpx
     if not is_safe_url(url):
@@ -654,8 +656,7 @@ async def _cache_media_from_url(url: str, ext: str, retries: int, *, media_type:
             try:
                 async with client.stream("GET", url, headers=headers) as response:
                     response.raise_for_status()
-                    content = await _read_httpx_body_with_limit(response, media_type=media_type)
-                return await asyncio.to_thread(cache_fn, content, ext)
+                    return await read_and_cache_guarded(response, media_type=media_type, cache_fn=cache_fn, ext=ext, inbound=inbound)
             except (httpx.TimeoutException, httpx.HTTPStatusError) as exc:
                 if isinstance(exc, httpx.HTTPStatusError) and exc.response.status_code < 429:
                     raise
@@ -668,11 +669,11 @@ async def _cache_media_from_url(url: str, ext: str, retries: int, *, media_type:
                 raise
 
 
-async def cache_image_from_url(url: str, ext: str = ".jpg", retries: int = 2) -> str:
+async def cache_image_from_url(url: str, ext: str = ".jpg", retries: int = 2, *, inbound: bool = False) -> str:
     """Download an image URL into the image cache; return the absolute path."""
     return await _cache_media_from_url(
         url, ext, retries, media_type="image", accept="image/*,*/*;q=0.8",
-        cache_fn=cache_image_from_bytes, log_label="Media")
+        cache_fn=cache_image_from_bytes, log_label="Media", inbound=inbound)
 
 
 # Audio cache utilities (same pattern as images; feeds the STT tool).
@@ -694,11 +695,11 @@ async def cache_audio_from_bytes_async(data: bytes, ext: str = ".ogg") -> str:
     return await asyncio.to_thread(cache_audio_from_bytes, data, ext)
 
 
-async def cache_audio_from_url(url: str, ext: str = ".ogg", retries: int = 2) -> str:
+async def cache_audio_from_url(url: str, ext: str = ".ogg", retries: int = 2, *, inbound: bool = False) -> str:
     """Download an audio URL into the audio cache; return the absolute path."""
     return await _cache_media_from_url(
         url, ext, retries, media_type="audio", accept="audio/*,*/*;q=0.8",
-        cache_fn=cache_audio_from_bytes, log_label="Audio")
+        cache_fn=cache_audio_from_bytes, log_label="Audio", inbound=inbound)
 
 
 # Video cache utilities (same pattern; referenced by local path).

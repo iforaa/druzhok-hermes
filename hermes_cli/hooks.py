@@ -124,6 +124,8 @@ _DEFAULT_PAYLOADS = {
     "on_turn_complete": {"platform": "telegram", "chat_id": "123456789", "chat_type": "dm",
                          "user_id": "123456789", "outcome": "success", "injected_by": None,
                          "injected_ref": None},
+    "pre_media_download": {"platform": "telegram", "size": 1048576},
+    "post_media_download": {"platform": "telegram", "refs": ["r_test"]},
     "on_session_end": {
         "session_id": "test-session", "task_id": "test-task", "turn_id": "test-turn",
         "completed": True, "failed": False, "interrupted": False,

@@ -114,7 +114,7 @@ class TestRepliedToMediaDispatch:
         """A text reply to an image-bearing Discord message should give the agent that image."""
         cached_path = "/tmp/replied-discord-image.png"
 
-        async def fake_cache_image_from_url(url, *, ext=".jpg"):
+        async def fake_cache_image_from_url(url, *, ext=".jpg", inbound=False):
             assert url == "https://cdn.discordapp.com/attachments/image.png"
             assert ext == ".png"
             return cached_path

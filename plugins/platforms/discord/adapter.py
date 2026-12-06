@@ -5920,7 +5920,7 @@ class DiscordAdapter(DiscordAuthorizationMixin, DiscordMediaMixin, DiscordThread
                     "[Discord] cache_image_from_bytes rejected att.read() data; falling back to URL: %s",
                     e,
                 )
-        return await cache_image_from_url(att.url, ext=ext)
+        return await cache_image_from_url(att.url, ext=ext, inbound=True)
 
     async def _cache_discord_audio(self, att, ext: str) -> str:
         """Cache an audio attachment locally: ``att.read()`` first, SSRF-gated URL fallback."""
@@ -5930,7 +5930,7 @@ class DiscordAdapter(DiscordAuthorizationMixin, DiscordMediaMixin, DiscordThread
                 return await cache_audio_from_bytes_async(raw_bytes, ext=ext)
             except Exception as e:
                 logger.debug("[Discord] cache_audio_from_bytes failed; falling back to URL: %s", e)
-        return await cache_audio_from_url(att.url, ext=ext)
+        return await cache_audio_from_url(att.url, ext=ext, inbound=True)
 
     async def _cache_discord_document(self, att, ext: str) -> bytes:
         """Download a document attachment: ``att.read()`` first, SSRF-gated aiohttp fallback.
