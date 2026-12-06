@@ -120,3 +120,27 @@ def test_gc_refuses_while_a_multiplexing_gateway_serves_the_profile(capsys, monk
 
     assert _gc(capsys) == (3, {"ok": False, "error": "gateway_running"})
     assert served == [home] and old_staging.exists()
+
+
+def test_a_gateway_cannot_take_the_home_while_gc_is_deleting(capsys, monkeypatch):
+    from gateway.runtime_ownership import OwnershipConflict, ProfileOwnership
+    from hermes_cli import storage_gc
+    home = _home()
+    _file(home / "cache" / "documents" / "doc_old.zip", 1000, 2)
+    boots = []
+
+    def prune_while_a_gateway_boots(scratch):
+        boot = ProfileOwnership()
+        try:
+            boot.reserve([home])  # what gateway boot and a multiplexer's hot-serve take
+            boots.append("started")
+        except OwnershipConflict:
+            boots.append("excluded")
+        finally:
+            boot.close()
+    monkeypatch.setattr(storage_gc, "_prune_scratch", prune_while_a_gateway_boots)
+
+    code, result = _gc(capsys)
+
+    assert boots == ["excluded"]
+    assert (code, result["by_place"]["staging"]) == (0, 1000)

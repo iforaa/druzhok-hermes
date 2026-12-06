@@ -10,9 +10,9 @@ Run by the bot's host after the bot went to sleep. Three places, nothing else:
 
 Never ``workspace/``, ``state.db*``, ``mnemosyne/``, ``memories/``, ``sessions/``, ``skills/`` or
 ``logs/`` (the scratch prune writes its own audit line there). Native inputs are protected by
-in-process leases a separate process cannot see, so this refuses to run while this home's gateway
-holds ``gateway.lock``, or while a multiplexing gateway serves this profile (a served profile holds
-no lock of its own). Imports no agent: it has to finish in seconds on a cold disk.
+in-process leases a separate process cannot see, so this holds the home's ``gateway.lock`` as an
+exclusive maintenance reservation for the whole run: it refuses while a gateway (or a multiplexer
+serving this profile) holds it, and a gateway cannot start until it is done. Imports no agent: it has to finish in seconds on a cold disk.
 
 Prints one JSON line: ``{"ok": true, "freed_bytes": N, "by_place": {"staging", "retained",
 "scratch"}}``; exit 0. A running gateway: ``{"ok": false, "error": "gateway_running"}``, exit 3.
@@ -104,21 +104,25 @@ def _prune_scratch(scratch: Path) -> None:
     prune_scratch_dir(scratch, max_idle_hours=SCRATCH_MAX_IDLE_HOURS)
 
 
-def _gateway_serves(home: Path) -> bool:
-    """A live gateway serves *home*: its own (``gateway.lock``; unreadable counts as running) or a
-    multiplexer serving it as one of its profiles."""
-    from gateway.status import is_gateway_runtime_lock_active, multiplexer_liveness_for_profile
-    return is_gateway_runtime_lock_active(home / "gateway.lock") or multiplexer_liveness_for_profile(home) is not None
-
-
 def collect(home: Path, *, now: float | None = None) -> dict[str, Any]:
-    """Free the three places of *home*; raises ``_Refused`` while a gateway serves it."""
+    """Free the three places of *home* holding its ``gateway.lock`` throughout; raises ``_Refused``
+    while a gateway serves it (an unreadable lock counts as one)."""
+    from gateway.runtime_ownership import OwnershipConflict, exclusive_maintenance
+    from gateway.status import multiplexer_liveness_for_profile
+    try:
+        with exclusive_maintenance([home], purpose="storage_gc"):
+            if multiplexer_liveness_for_profile(home) is not None:
+                raise _Refused("gateway_running", EXIT_GATEWAY_RUNNING)
+            return _collect_held(home, time.time() if now is None else now)
+    except (OwnershipConflict, PermissionError) as exc:
+        raise _Refused("gateway_running", EXIT_GATEWAY_RUNNING) from exc
+
+
+def _collect_held(home: Path, now: float) -> dict[str, Any]:
     from hermes_constants import get_hermes_dir
-    if _gateway_serves(home):
-        raise _Refused("gateway_running", EXIT_GATEWAY_RUNNING)
     documents = get_hermes_dir("cache/documents", "document_cache", home=home)
     by_place = {
-        "staging": remove_old_staging(documents, time.time() if now is None else now),
+        "staging": remove_old_staging(documents, now),
         "retained": _freed(documents / "native-inputs", lambda: _sweep_retained(home)),
         "scratch": _freed(home / "cache" / "scratch", lambda: _prune_scratch(home / "cache" / "scratch")),
     }
