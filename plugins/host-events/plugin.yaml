@@ -1,6 +1,8 @@
 name: host-events
 version: "0.1.0"
-description: "Connects a Telegram bot to the service that hosts it. Reports each finished DM turn to the host, long-polls the host for events about the bot's chats and injects each one as a turn, and acknowledges an event only after its turn completed. The host is the OpenAI-compatible endpoint in OPENAI_BASE_URL (without /v1), authenticated with OPENAI_API_KEY. Needs plugins.entries.host-events.allow_gateway_injection: true."
+description: "Connects a Telegram bot to the service that hosts it. Reports each finished DM turn to the host, long-polls the host for events about the bot's chats and injects each one as a turn, and acknowledges an event only after its turn completed. Before an inbound file is downloaded it asks the host for room, and refuses the file when the bot's storage is full. The host is the OpenAI-compatible endpoint in OPENAI_BASE_URL (without /v1), authenticated with OPENAI_API_KEY. Needs plugins.entries.host-events.allow_gateway_injection: true."
 author: "Hermes fork"
 provides_hooks:
   - on_turn_complete
+  - pre_media_download
+  - post_media_download

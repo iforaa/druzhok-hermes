@@ -42,6 +42,7 @@ approval:
     second_one: "{count} Sekunde"
     second_other: "{count} Sekunden"
 gateway:
+  storage_file_refused: "Nicht genug Speicher für die Datei: {free_mb} MB von {limit_mb} MB frei. Löschen Sie nicht mehr benötigte Dateien und senden Sie sie erneut."
   approval_expired: "⚠️ Genehmigung abgelaufen (Agent wartet nicht mehr). Bitten Sie den Agenten, es erneut zu versuchen."
   draining: "⏳ Warte auf {count} aktive(n) Agent(en) vor dem Neustart..."
   goal_cleared: "✓ Ziel gelöscht."

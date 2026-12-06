@@ -145,8 +145,9 @@ from agent.i18n import get_language, t
 from gateway.config import Platform, PlatformConfig
 from gateway.platforms.base import (
     BasePlatformAdapter, ExecApprovalPrompt, SendResult, classify_send_error, unauthorized_action_notice,
-    cache_image_from_bytes_async, cache_audio_from_bytes_async, cache_video_from_bytes_async, resolve_proxy_url, safe_proxy_url_for_log, describe_proxy_error, SUPPORTED_VIDEO_TYPES,
+    cache_image_from_bytes_async, cache_video_from_bytes_async, resolve_proxy_url, safe_proxy_url_for_log, describe_proxy_error, SUPPORTED_VIDEO_TYPES,
     SUPPORTED_DOCUMENT_TYPES, SUPPORTED_IMAGE_DOCUMENT_TYPES, _TEXT_INJECT_EXTENSIONS, utf16_len, env_proxy_for_redaction,
+    MediaRefused,
 )
 
 _BOT_COMMAND_DESCRIPTION_LIMIT = 256  # Telegram's ``BotCommand`` description cap
@@ -187,6 +188,7 @@ from plugins.platforms.telegram.telegram_replacement import TelegramReplacementM
 from plugins.platforms.telegram.telegram_polling_probe import TelegramPendingProbeMixin
 from plugins.platforms.telegram.telegram_intake import effective_update_message
 from plugins.platforms.telegram.telegram_media_group import add_item_note, flush_media_group_event, queue_media_group_event, tracking_album_items
+from plugins.platforms.telegram.telegram_inbound_media import cache_inbound_av, download_observed_media, room_for, surface_storage_refusal
 from plugins.platforms.telegram.telegram_media_flood import TelegramMediaFloodMixin
 from plugins.platforms.telegram import telegram_flood_window as _flood_window
 from plugins.platforms.telegram.telegram_ids import normalize_telegram_chat_id, parse_send_target, parse_telegram_message_id
@@ -5763,33 +5765,14 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
 
     _CACHED_KIND_TO_MESSAGE_TYPE = {"image": MessageType.PHOTO, "video": MessageType.VIDEO, "audio": MessageType.AUDIO}
 
-    async def _download_observed_media(self, msg: Any, what: str):
-        """Download ``msg``'s attachment into the media cache (bounded by ``_max_doc_bytes``). Returns ``(status, cached)``:
-        ``"none"``, ``"oversized"`` (cached = raw file_size), ``"failed"``, ``"unreadable"`` or ``"ok"``."""
-        from gateway.platforms.base import cache_media_bytes_async
-        source, filename, mime, kind = self._observed_media_source(msg)
-        if source is None:
-            return "none", None
-        file_size = getattr(source, "file_size", None)
-        if not (0 < self._int_or_zero(file_size) <= getattr(self, "_max_doc_bytes", 20 * 1024 * 1024)):
-            return "oversized", file_size
-        try:
-            file_obj = await source.get_file()
-            data = bytes(await file_obj.download_as_bytearray())
-            if not filename:
-                filename = os.path.basename(getattr(file_obj, "file_path", "") or "")
-            cached = await cache_media_bytes_async(data, filename=filename, mime_type=mime, default_kind=kind)
-        except Exception as exc:
-            logger.warning("[Telegram] Failed to cache %s: %s", what, _redact_telegram_error_text(exc), exc_info=True)
-            return "failed", None
-        if cached is None:
-            return "unreadable", None
-        return "ok", cached
+    async def _download_observed_media(self, msg: Any, what: str, event: Optional[MessageEvent] = None, captured: bool = True):
+        """``(status, cached)`` for ``msg``'s attachment (``telegram_inbound_media.download_observed_media``)."""
+        return await download_observed_media(self, msg, what, event, captured)
 
     async def _cache_observed_media(self, msg: Message, event: MessageEvent) -> None:
         """Cache an unmentioned group attachment and annotate the observed text; oversized or unsupported
         attachments are noted in the transcript without downloading."""
-        status, cached = await self._download_observed_media(msg, "observed group media")
+        status, cached = await self._download_observed_media(msg, "observed group media", event, captured=False)
         if status == "oversized":
             limit_mb = getattr(self, "_max_doc_bytes", 20 * 1024 * 1024) // (1024 * 1024)
             event.text = self._append_observed_note(
@@ -5824,7 +5807,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         reply_msg = getattr(msg, "reply_to_message", None)
         if reply_msg is None:
             return
-        status, cached = await self._download_observed_media(reply_msg, "replied-to media")
+        status, cached = await self._download_observed_media(reply_msg, "replied-to media", event)
         if status == "ok":
             self._attach_cached(
                 event, cached, f"[Replied-to {cached.kind} '{cached.display_name}' saved at: {cached.path}]",
@@ -5861,6 +5844,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         attempted and failed — never a silent empty turn. No new event fields (the structured-event refactor
         is out of scope per #23045).
         """
+        if isinstance(exc, MediaRefused):  # the host had no room: its text, not a retry notice
+            return await surface_storage_refusal(self, msg, event, kind, exc, display_name)
         # Inbound media fails before handle_message binds the routed profile.
         with self._media_delivery_scope(event.source):
             named = t("platform.telegram.media.named_suffix", name=display_name) if display_name else ""
@@ -6210,29 +6195,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         return default
 
     async def _cache_inbound_av(self, msg, event: MessageEvent, source: Any, label: str, kind: str, ext: str, mime: str) -> None:
-        """Download a voice/audio/video attachment into the local cache. An oversized one only gets a note:
-        the caller's tail dispatches the event, so an album item still joins its album's turn."""
-        try:
-            name = getattr(source, "file_name", None)
-            allowed, note = self._telegram_media_size_allowed(source, f"{label} '{name}'" if isinstance(name, str) and name else label)
-            if not allowed:
-                self._note_instead_of_media(event, note or "")
-                logger.info("[Telegram] Skipped oversized user %s (size=%s)", kind, getattr(source, "file_size", None))
-                return
-            file_obj = await source.get_file()
-            data = await file_obj.download_as_bytearray()
-            if kind == "video":
-                ext = self._ext_from_path(getattr(file_obj, "file_path", None), SUPPORTED_VIDEO_TYPES, ext)
-                cached_path = await cache_video_from_bytes_async(bytes(data), ext=ext)
-                mime = SUPPORTED_VIDEO_TYPES.get(ext, "video/mp4")
-            else:
-                cached_path = await cache_audio_from_bytes_async(bytes(data), ext=ext)
-            event.media_urls = [cached_path]
-            event.media_types = [mime]
-            logger.info("[Telegram] Cached user %s at %s", kind, cached_path)
-        except Exception as e:
-            logger.warning("[Telegram] Failed to cache %s: %s", kind, _redact_telegram_error_text(e), exc_info=True)
-            await self._surface_media_cache_failure(msg, event, label, e)
+        """Cache a voice/audio/video attachment (``telegram_inbound_media.cache_inbound_av``)."""
+        await cache_inbound_av(self, msg, event, source, label, kind, ext, mime)
 
     @staticmethod
     def _note_instead_of_media(event: MessageEvent, text: str) -> bool:
@@ -6267,14 +6231,16 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                     event, f"Document '{display}' is too large or its size could not be verified. Maximum: {self._max_doc_bytes // (1024 * 1024)} MB.")
             # Screenshots/photos sent as documents take the image cache + batching path.
             if ext in _TELEGRAM_IMAGE_EXTENSIONS or doc_mime.startswith("image/"):
-                file_obj = await doc.get_file()
-                image_bytes = await file_obj.download_as_bytearray()
-                image_ext = ext if ext in _TELEGRAM_IMAGE_EXTENSIONS else _TELEGRAM_IMAGE_MIME_TO_EXT.get(doc_mime, ".jpg")
-                try:
-                    cached_path = await cache_image_from_bytes_async(bytes(image_bytes), ext=image_ext)
-                except ValueError as e:
-                    logger.warning("[Telegram] Failed to cache image document: %s", _redact_telegram_error_text(e), exc_info=True)
-                    return self._note_instead_of_media(event, f"Image document '{display}' could not be read as an image.")
+                async with await room_for(self, event, doc.file_size) as room:
+                    file_obj = await doc.get_file()
+                    image_bytes = await file_obj.download_as_bytearray()
+                    image_ext = ext if ext in _TELEGRAM_IMAGE_EXTENSIONS else _TELEGRAM_IMAGE_MIME_TO_EXT.get(doc_mime, ".jpg")
+                    try:
+                        cached_path = await cache_image_from_bytes_async(bytes(image_bytes), ext=image_ext)
+                    except ValueError as e:
+                        logger.warning("[Telegram] Failed to cache image document: %s", _redact_telegram_error_text(e), exc_info=True)
+                        return self._note_instead_of_media(event, f"Image document '{display}' could not be read as an image.")
+                    room.hold(cached_path)
                 self._set_cached_media(
                     event, cached_path, doc_mime if doc_mime.startswith(
                         "image/"
@@ -6291,20 +6257,24 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
                     image_mime_to_ext.setdefault(_mime, _ext)
                 ext = image_mime_to_ext.get(doc.mime_type, "")
             if ext in SUPPORTED_VIDEO_TYPES:
-                file_obj = await doc.get_file()
-                video_bytes = await file_obj.download_as_bytearray()
-                self._set_cached_media(
-                    event, await cache_video_from_bytes_async(bytes(video_bytes), ext=ext), SUPPORTED_VIDEO_TYPES[ext], MessageType.VIDEO,
-                    "[Telegram] Cached user video document at %s")
+                async with await room_for(self, event, doc.file_size) as room:
+                    file_obj = await doc.get_file()
+                    video_bytes = await file_obj.download_as_bytearray()
+                    self._set_cached_media(
+                        event, await cache_video_from_bytes_async(bytes(video_bytes), ext=ext), SUPPORTED_VIDEO_TYPES[ext], MessageType.VIDEO,
+                        "[Telegram] Cached user video document at %s")
+                    room.hold(event.media_urls[0])
                 return False  # the caller's tail dispatches (album queue for an album item)
             # Any file type is accepted (authorization is the gate, not the extension); unknown types get
             # application/octet-stream. Image documents already returned above.
-            file_obj = await doc.get_file()
-            raw_bytes = bytes(await file_obj.download_as_bytearray())
             from gateway.platforms.base import cache_media_bytes_async
-            cached = await cache_media_bytes_async(raw_bytes, filename=original_filename or f"document{ext or '.bin'}", mime_type=doc_mime)
-            if cached is None:
-                return self._note_instead_of_media(event, f"Document '{display}' could not be cached.")
+            async with await room_for(self, event, doc.file_size) as room:
+                file_obj = await doc.get_file()
+                raw_bytes = bytes(await file_obj.download_as_bytearray())
+                cached = await cache_media_bytes_async(raw_bytes, filename=original_filename or f"document{ext or '.bin'}", mime_type=doc_mime)
+                if cached is None:
+                    return self._note_instead_of_media(event, f"Document '{display}' could not be cached.")
+                room.hold(cached.path)
             event.media_urls = [cached.path]
             event.media_types = [cached.media_type]
             event.media_text_inlined = [False]  # flipped below once the text is actually injected
@@ -6359,12 +6329,14 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         # Cache photo locally: Telegram's file URLs expire (~1 hour) before vision may run.
         if msg.photo:
             try:
-                file_obj = await msg.photo[-1].get_file()  # PhotoSize list sorted by size; largest last
-                image_bytes = await file_obj.download_as_bytearray()
-                ext = self._ext_from_path(file_obj.file_path, [".png", ".webp", ".gif", ".jpeg", ".jpg"], ".jpg")
-                self._set_cached_media(
-                    event, await cache_image_from_bytes_async(bytes(image_bytes), ext=ext), f"image/{ext.lstrip('.')}", event.message_type,
-                    "[Telegram] Cached user photo at %s")
+                async with await room_for(self, event, msg.photo[-1].file_size) as room:
+                    file_obj = await msg.photo[-1].get_file()  # PhotoSize list sorted by size; largest last
+                    image_bytes = await file_obj.download_as_bytearray()
+                    ext = self._ext_from_path(file_obj.file_path, [".png", ".webp", ".gif", ".jpeg", ".jpg"], ".jpg")
+                    self._set_cached_media(
+                        event, await cache_image_from_bytes_async(bytes(image_bytes), ext=ext), f"image/{ext.lstrip('.')}", event.message_type,
+                        "[Telegram] Cached user photo at %s")
+                    room.hold(event.media_urls[0])
                 await self._route_photo_event(msg, event)
                 return
             except Exception as e:

@@ -45,6 +45,7 @@ approval:
     second_other: "{count} seconds"
 
 gateway:
+  storage_file_refused: "Not enough space for the file: {free_mb} MB free of {limit_mb} MB. Delete files you no longer need, then send it again."
   approval_expired: "⚠️ Approval expired (agent is no longer waiting). Ask the agent to try again."
   draining: "⏳ Draining {count} active agent(s) before restart..."
   goal_cleared: "✓ Goal cleared."

@@ -78,6 +78,7 @@ The install also ships `hermes-agent`, a minimal runner that sends one query and
 | `hermes approvals` | Approval-prompt tools — mine approval history into allowlist proposals. |
 | `hermes dump` | Copy-pasteable setup summary for support/debugging. |
 | `hermes prompt-size` | Show a byte breakdown of the system prompt + tool schemas (skills index, memory, profile). Runs offline. |
+| `hermes storage gc` | Free this profile's temporary file copies while its gateway is stopped. Prints one JSON line. |
 | `hermes debug` | Debug tools — upload logs and system info for support. |
 | `hermes backup` | Back up Hermes home directory to a zip file. |
 | `hermes checkpoints` | Inspect / prune / clear `~/.hermes/checkpoints/` (the shadow store used by `/rollback`). Run with no args for a status overview. |
@@ -1357,6 +1358,33 @@ enabled. To shrink the prompt, disable unused toolsets (`hermes tools`) or
 uninstall skills you don't need (`hermes skills`). Context files (AGENTS.md,
 .cursorrules) in your current directory also count toward the total.
 :::
+
+## `hermes storage gc`
+
+```bash
+hermes storage gc
+```
+
+Frees the temporary copies inbound files leave behind, for a host that runs it while the bot's
+gateway is stopped (a hosted bot going to sleep). It deletes three things and nothing else:
+
+- **staging**: top-level files in `cache/documents/` older than an hour;
+- **retained**: settled native inputs in `cache/documents/native-inputs/` past their 24 hours, the
+  same sweep the gateway runs itself;
+- **scratch**: `cache/scratch/` entries with no write for an hour (the regular scratch prune).
+
+Never `workspace/`, `state.db*`, `memories/`, `mnemosyne/`, `sessions/`, `skills/` or `logs/`. It
+refuses while this home's gateway holds `gateway.lock`, because a running gateway protects inputs it
+is admitting with in-process leases another process cannot see.
+
+It prints one JSON line:
+
+```json
+{"ok": true, "freed_bytes": 157286400, "by_place": {"staging": 157286400, "retained": 0, "scratch": 0}}
+```
+
+Exit code 0 on success; 3 with `{"ok": false, "error": "gateway_running"}` while the gateway runs;
+1 with `{"ok": false, "error": "<code>"}` on any other failure.
 
 ## `hermes config`
 

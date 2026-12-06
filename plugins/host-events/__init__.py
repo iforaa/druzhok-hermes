@@ -15,6 +15,13 @@ unacknowledged. An unacknowledged event comes back after the host's lease: one i
 duplicate reaction beats a lost one), and one whose turn already completed is only acknowledged
 again (its first ack was lost).
 
+Files: before the gateway downloads an inbound file of known size (``pre_media_download``) the host is
+asked for room for it and its retained copy (``POST <host>/hooks/storage/reserve {"bytes": 2 × size}``).
+``ok: false`` refuses the file with the host's numbers; a granted reservation is given back
+(``POST <host>/hooks/storage/release {"id"}``) on ``post_media_download``. No host, a timeout, an error or
+an unexpected answer allows the file (logged at most once a minute): the host expires what is never
+given back, and decides each request itself, so nothing is cached here.
+
 The host is ``OPENAI_BASE_URL`` without its ``/v1`` suffix, authenticated with ``OPENAI_API_KEY``: the
 same endpoint and tenant key the bot's model calls use. Telegram ids are strings on the wire and in
 the injected origin, because the gateway's allowlist compares strings.
@@ -22,6 +29,7 @@ the injected origin, because the gateway's allowlist compares strings.
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import logging
 import math
@@ -49,6 +57,11 @@ EMPTY_POLL_FLOOR_S = 1.0  # an empty answer without retry_after never turns into
 MEMORY_S = 2 * 3600.0  # the host stops offering an event after 2 h; forget it after that too
 MAX_PAUSE_S = 3600.0  # a retry_after past this (or not finite) is a broken answer: back off instead
 _HOST_KEYS = ("OPENAI_BASE_URL", "OPENAI_API_KEY")
+RESERVE_PATH = "/hooks/storage/reserve"
+RELEASE_PATH = "/hooks/storage/release"
+RESERVE_TIMEOUT_S = 2.0
+FAIL_OPEN_LOG_S = 60.0  # an unreachable host allows every file: say so at most this often
+RESERVATION_MEMORY_S = 600.0  # the host expires a reservation after 5 min: forget ours after this
 
 
 @contextlib.contextmanager
@@ -93,10 +106,12 @@ class HostEvents:
     """One profile's link: the turn-complete reporter, the events worker and the injected-event ledger."""
 
     def __init__(self, ctx: Any, home: Path, *, client_factory: Callable[[], Any] = httpx.Client,
+                 async_client_factory: Callable[[], Any] = httpx.AsyncClient,
                  clock: Callable[[], float] = time.monotonic) -> None:
         self._ctx = ctx
         self._home = home
         self._client_factory = client_factory
+        self._async_client_factory = async_client_factory
         self._clock = clock
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -104,6 +119,8 @@ class HostEvents:
         self._injected_at: dict[str, float] = {}  # event id -> when it was last injected (turn pending)
         self._completed: dict[str, float] = {}  # event id -> when its turn completed (ack sent)
         self._threads: list[threading.Thread] = []
+        self._reserved: dict[str, float] = {}  # storage reservation id -> when the host granted it
+        self._fail_open_logged_at: Optional[float] = None
 
     # ── lifecycle ─────────────────────────────────────────────────────────────────────────────
     def start(self) -> None:
@@ -163,6 +180,52 @@ class HostEvents:
                 logger.warning("host-events: POST %s answered %s", path, response.status_code)
         except httpx.HTTPError as exc:
             logger.warning("host-events: POST %s failed: %s", path, exc)
+
+    # ── files: incoming-file guard ────────────────────────────────────────────────────────────
+    async def pre_media_download(self, size: Any = 0, **_: Any) -> Optional[dict[str, Any]]:
+        """Hook: ask the host for room for an inbound file and the copy hermes retains (2 × size).
+        Refused: the host's numbers. Granted: its reservation id. Anything else: allow (``None``)."""
+        if isinstance(size, bool) or not isinstance(size, int) or size <= 0:
+            return None
+        with _profile_secrets(self._home):
+            host = _host()
+        if host is None:
+            return self._allow("no host configured")
+        base, headers = host
+        try:
+            async with asyncio.timeout(RESERVE_TIMEOUT_S), self._async_client_factory() as client:  # 2 s in all
+                response = await client.post(base + RESERVE_PATH, json={"bytes": 2 * size}, headers=headers,
+                                             timeout=RESERVE_TIMEOUT_S)
+            data = response.json() if response.status_code == 200 else None
+        except (httpx.HTTPError, ValueError, TimeoutError) as exc:
+            return self._allow(f"reserve failed: {exc!r}")
+        if not isinstance(data, dict):
+            return self._allow(f"reserve answered {response.status_code}")
+        if data.get("ok") is True and isinstance(data.get("id"), str) and data["id"]:
+            now = self._clock()
+            with self._lock:
+                for old in [i for i, t in self._reserved.items() if now - t >= RESERVATION_MEMORY_S]:
+                    del self._reserved[old]
+                self._reserved[data["id"]] = now
+            return {"ref": data["id"]}
+        used, limit = _kb(data.get("used_kb")), _kb(data.get("limit_kb"))
+        if data.get("ok") is False and used is not None and limit is not None:
+            return {"action": "refuse", "free_mb": max(0, limit - used) // 1024, "limit_mb": limit // 1024}
+        return None if data.get("ok") is True else self._allow("reserve answered an unknown shape")
+
+    def post_media_download(self, refs: Any = (), **_: Any) -> None:
+        """Hook: give back the host's reservations this plugin was granted; never does I/O here."""
+        for ref in refs if isinstance(refs, (list, tuple)) else ():
+            with self._lock:
+                if self._reserved.pop(ref, None) is None:
+                    continue  # not ours
+            self._outbox.put((RELEASE_PATH, {"id": ref}))
+
+    def _allow(self, why: str) -> None:
+        now = self._clock()
+        if self._fail_open_logged_at is None or now - self._fail_open_logged_at >= FAIL_OPEN_LOG_S:
+            self._fail_open_logged_at = now
+            logger.warning("host-events: storage guard allows inbound files: %s", why)
 
     # ── in: events ────────────────────────────────────────────────────────────────────────────
     def _poll_forever(self) -> None:
@@ -258,9 +321,16 @@ class HostEvents:
             del self._completed[event_id]
 
 
+def _kb(value: Any) -> Optional[int]:
+    """A kilobyte count from the host's JSON (a non-negative int), else None."""
+    return value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else None
+
+
 def register(ctx: Any) -> None:
     from hermes_constants import get_hermes_home
     link = HostEvents(ctx, get_hermes_home())
     ctx.register_hook("on_turn_complete", link.on_turn_complete)
+    ctx.register_hook("pre_media_download", link.pre_media_download)
+    ctx.register_hook("post_media_download", link.post_media_download)
     ctx.on_unload(link.stop)
     link.start()

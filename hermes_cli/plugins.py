@@ -211,6 +211,15 @@ VALID_HOOKS: set[str] = {
     # ("success"|"failure"|"cancelled"), injected_by (plugin id or None), injected_ref (that plugin's
     # inject_message ref or None). Observer, once per run, delivered in order on the profile's thread, never awaited (gateway/platforms/base_processing_hooks.py); returns ignored.
     "on_turn_complete",
+    # pre_media_download: before a gateway adapter downloads an inbound file of known size (Telegram file_size,
+    # a URL's Content-Length). Kwargs: platform, size (bytes). Return {"action": "refuse", "free_mb", "limit_mb"}
+    # to skip the download (the user gets gateway.storage_file_refused), {"ref": "<id>"} for room held until
+    # post_media_download, or None. Awaited on the adapter's loop (gateway/platforms/base_storage_guard.py).
+    "pre_media_download",
+    # post_media_download: the room held for refs is no longer needed (the file was captured into native
+    # admission, its download failed, or it was 2 min uncaptured when a later reservation swept it; the host
+    # must expire what is never given back). Kwargs: platform, refs. Observer.
+    "post_media_download",
     # post_curator_run: after a curator pass wrote logs/curator/<run>/ (run.json + REPORT.md). Kwargs:
     # run_dir, run_json_path, report_md_path, dry_run. Observer; returns ignored.
     "post_curator_run",

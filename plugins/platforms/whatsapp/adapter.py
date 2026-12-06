@@ -1101,7 +1101,7 @@ class WhatsAppAdapter(WhatsAppBehaviorMixin, BasePlatformAdapter):
             if url.startswith(("http://", "https://")) and msg_type in {MessageType.PHOTO, MessageType.VOICE, MessageType.AUDIO}:
                 cacher, ext = (cache_image_from_url, ".jpg") if msg_type == MessageType.PHOTO else (cache_audio_from_url, ".ogg")
                 try:
-                    url = await cacher(url, ext=ext)
+                    url = await cacher(url, ext=ext, inbound=True)
                     print(f"[{self.name}] Cached user {label}: {url}", flush=True)
                 except Exception as e:
                     print(f"[{self.name}] Failed to cache {label}: {e}", flush=True)

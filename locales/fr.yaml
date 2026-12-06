@@ -42,6 +42,7 @@ approval:
     second_one: "{count} seconde"
     second_other: "{count} secondes"
 gateway:
+  storage_file_refused: "Pas assez d'espace pour le fichier : {free_mb} Mo libres sur {limit_mb} Mo. Supprimez les fichiers inutiles, puis renvoyez-le."
   approval_expired: "⚠️ Approbation expirée (l'agent n'attend plus). Demandez à l'agent de réessayer."
   draining: "⏳ Vidage de {count} agent(s) actif(s) avant redémarrage..."
   goal_cleared: "✓ Objectif effacé."
