@@ -161,7 +161,7 @@ def test_exhausted_adoption_past_ack_window_reports_one_failure(tmp_path, monkey
 
     def dispatch(command, **kwargs):
         flags = command[command.index("--external-worker-file"):]
-        return GatewayChildDispatch("degraded", [sys.executable, str(worker), *flags])
+        return GatewayChildDispatch("scoped", [sys.executable, str(worker), *flags])  # our fork: degraded runs in-process
 
     monkeypatch.setattr("gateway.systemd_scope.restart_safe_gateway_child_argv", dispatch)
     with use_cron_store(home):
