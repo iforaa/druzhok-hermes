@@ -249,6 +249,12 @@ def bound_session_env(name: str) -> str:
     return "" if value is _UNSET else value
 
 
+def bound_turn_event() -> Any:
+    """The MessageEvent of the gateway message turn running here, or None outside one (cron, TUI, ACP,
+    CLI)."""
+    return _SESSION_TURN_EVENT.get()
+
+
 def get_session_env(name: str, default: str = "") -> str:
     """Read a session var by legacy ``HERMES_SESSION_*`` name; drop-in for os.getenv.  The
     ContextVar wins if ever set here (even to ``""``); else ``os.environ``; else *default*."""
