@@ -857,7 +857,7 @@ class TestCronDemotion:
         """
         now = int(time.time())
         # Interactive user session — older, so it loses on bare recency too.
-        seed_session(db, "s_user", "telegram")
+        seed_session(db, "s_user", "telegram", chat_id="111", chat_type="dm")
         raw_holder(db)._execute_write(lambda conn: conn.execute(
             "UPDATE sessions SET started_at = ? WHERE id = ?",
             (now - 90000, "s_user"),
@@ -1304,7 +1304,7 @@ def _seed_gateway_new_reset_chain(db, *, needle="ibuprofen night-dose protocol")
     seed_session(
         db,
         "s_aug12",
-        "telegram",
+        "telegram", chat_id="111", chat_type="dm",
         session_key="tg:user:1",
     )
     seed_messages(db, "s_aug12", {"role": "user", "content": "older unrelated chat"})
@@ -1313,7 +1313,7 @@ def _seed_gateway_new_reset_chain(db, *, needle="ibuprofen night-dose protocol")
     seed_session(
         db,
         "s_night",
-        "telegram",
+        "telegram", chat_id="111", chat_type="dm",
         parent_session_id="s_aug12",
         session_key="tg:user:1",
         model_config={"_reset_from": "s_aug12"},
@@ -1332,7 +1332,7 @@ def _seed_gateway_new_reset_chain(db, *, needle="ibuprofen night-dose protocol")
     seed_session(
         db,
         "s_today",
-        "telegram",
+        "telegram", chat_id="111", chat_type="dm",
         parent_session_id="s_night",
         session_key="tg:user:1",
         model_config={"_reset_from": "s_night"},
@@ -1462,7 +1462,7 @@ class TestNewResetLineageBrowse:
         same-key heuristic because its parent ended at a reset boundary on
         the same session_key) must not be re-hidden by a Python re-check.
         Regression guard for the follow-up to #85756."""
-        seed_session(db, "s_old", "telegram", session_key="tg:legacy:1")
+        seed_session(db, "s_old", "telegram", chat_id="111", chat_type="dm", session_key="tg:legacy:1")
         seed_messages(db, "s_old", {"role": "user", "content": "legacy era chat"})
         db.sessions.end("s_old", "session_reset")
         # Legacy child: parent link + same session_key, NO _reset_from marker,
@@ -1470,7 +1470,7 @@ class TestNewResetLineageBrowse:
         seed_session(
             db,
             "s_legacy_child",
-            "telegram",
+            "telegram", chat_id="111", chat_type="dm",
             parent_session_id="s_old",
             session_key="tg:legacy:1",
         )
@@ -1605,15 +1605,15 @@ class TestSameLineageHiddenDisclosure:
         """A gateway predecessor whose end-write was lost (unended, same
         lineage) is still hidden, but the payload must say so instead of
         returning 0 results with no signal."""
-        seed_session(db, "s_root", "telegram", session_key="tg:user:1", end_reason="session_reset")
+        seed_session(db, "s_root", "telegram", chat_id="111", chat_type="dm", session_key="tg:user:1", end_reason="session_reset")
         seed_session(
-            db, "s_lost", "telegram",
+            db, "s_lost", "telegram", chat_id="111", chat_type="dm",
             parent_session_id="s_root", session_key="tg:user:1",
             model_config={"_reset_from": "s_root"},
         )
         seed_messages(db, "s_lost", {"role": "user", "content": "published the zephyrwidgets repo link"})
         seed_session(
-            db, "s_cur", "telegram",
+            db, "s_cur", "telegram", chat_id="111", chat_type="dm",
             parent_session_id="s_lost", session_key="tg:user:1",
             model_config={"_reset_from": "s_lost"},
         )
@@ -1638,9 +1638,9 @@ class TestSameLineageHiddenDisclosure:
     def test_current_session_live_rows_not_disclosed_as_hidden(self, db, persistence):
         """The current session's own live rows are already in context —
         skipping them is expected and must NOT light up hidden_same_lineage."""
-        seed_session(db, "s_root", "telegram", session_key="tg:user:1", end_reason="session_reset")
+        seed_session(db, "s_root", "telegram", chat_id="111", chat_type="dm", session_key="tg:user:1", end_reason="session_reset")
         seed_session(
-            db, "s_cur", "telegram",
+            db, "s_cur", "telegram", chat_id="111", chat_type="dm",
             parent_session_id="s_root", session_key="tg:user:1",
             model_config={"_reset_from": "s_root"},
         )
@@ -1866,12 +1866,12 @@ class TestOwnEchoRetryEdges:
         seed_session(db, "s_past", "cli")
         seed_messages(db, "s_past", {"role": "assistant", "content": "xrneoforge"})
         db.sessions.end("s_past", "user_exit")
-        seed_session(db, "s_root", "telegram", session_key="tg:user:1", end_reason="session_reset")
-        seed_session(db, "s_lost", "telegram", parent_session_id="s_root", session_key="tg:user:1",
+        seed_session(db, "s_root", "telegram", chat_id="111", chat_type="dm", session_key="tg:user:1", end_reason="session_reset")
+        seed_session(db, "s_lost", "telegram", chat_id="111", chat_type="dm", parent_session_id="s_root", session_key="tg:user:1",
                      model_config={"_reset_from": "s_root"})
         seed_messages(db, "s_lost", {"role": "assistant", "content": "", "tool_calls": [
             _stored_call("session_search", {"query": query})]})
-        seed_session(db, "s_cur", "telegram", parent_session_id="s_lost", session_key="tg:user:1",
+        seed_session(db, "s_cur", "telegram", chat_id="111", chat_type="dm", parent_session_id="s_lost", session_key="tg:user:1",
                      model_config={"_reset_from": "s_lost"})
         result = json.loads(session_search(query=query, db=db, persistence=persistence, current_session_id="s_cur"))
         assert [r["session_id"] for r in result["results"]] == ["s_past"], result

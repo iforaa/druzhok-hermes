@@ -27,7 +27,7 @@ from hermes_time import safe_strftime
 from persistence import MessageId, RowVisibility
 from persistence.conversation.messages import MessageRecord, MessageStorageState, TranscriptRead, TranscriptRow, TranscriptView
 from persistence.conversation.search import SearchHit, SearchSort
-from persistence.conversation.sessions import BOUNDARY_END_REASONS, RecentBrowseQuery, SessionRecord
+from persistence.conversation.sessions import BOUNDARY_END_REASONS, RecentBrowseQuery, SessionRecord, telegram_group_text
 from persistence.sqlite._state.common import _PREVIEW_MAX_CHARS
 from tools.connectors.data_use import record_data_use
 
@@ -156,6 +156,31 @@ def _resolve_to_parent(persistence, session_id: str) -> tuple[str, bool]:
 
 def _resolve_lineage(persistence, session_id: str) -> str:
     return _resolve_to_parent(persistence, session_id)[0]
+
+
+def _holds_group_text(persistence, session_id: str) -> bool:
+    """Druzhok: every shape asks this before returning a session's text. A stranger wrote in a Telegram group, and
+    this tool runs in turns with terminal and memory. An ancestor counts, because compression and branching carry its
+    text into the child; a failed lookup counts too. A row with no chat fields (older than those columns) hides itself
+    and whatever descends from it, except a session proven to be a Telegram DM: a lineage stays in one chat, so that
+    row was the same DM."""
+    try:
+        states, seen, cur = [], set(), session_id
+        while cur and cur not in seen:
+            seen.add(cur)
+            row = persistence.sessions.get(cur)
+            if row is None:
+                break
+            states.append((cur, row.source, telegram_group_text(row.source, row.chat_id, row.chat_type)))
+            cur = row.parent_session_id
+    except Exception:  # health: allow BLE001 -- any lookup failure hides the session (fail closed)
+        logging.warning("Group lookup failed for %s; hiding it", session_id, exc_info=True)
+        return True
+    if any(state is True for _, _, state in states):
+        return True
+    if not any(state is None for _, _, state in states):
+        return False
+    return not any(sid == session_id and source == "telegram" and state is False for sid, source, state in states)
 
 
 def _parse_iso_bound(value: Optional[str]) -> Optional[int]:
@@ -425,7 +450,7 @@ def _title_match_result(persistence, query: str, current_lineage_root: Optional[
     title_query = query.strip().strip("`'\"")  # models often quote a remembered title
     session_id = title_query and _quiet(lambda: persistence.sessions.resolve_by_title(title_query), None,
                                         "resolve_session_by_title failed for %r", title_query)
-    if not session_id:
+    if not session_id or _holds_group_text(persistence, session_id):
         return None
     lineage_root = _resolve_lineage(persistence, session_id)
     # Same-lineage title hits are in-context only while the session is live;
@@ -585,7 +610,8 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
             title_result = None
     raw_results, err = _loud(lambda: _search_rows(
         persistence, query, role_filter, _DISCOVER_SCAN_LIMIT, sort, after_ts, before_ts,
-        exclude_sources=list(_HIDDEN_SESSION_SOURCES)), "FTS5 search failed: %s", "Search failed")
+        exclude_sources=list(_HIDDEN_SESSION_SOURCES), exclude_telegram_groups=True), "FTS5 search failed: %s",
+        "Search failed")
     if err:
         return err
     # Demote cron rows below interactive ones BEFORE dedup so a high-volume cron corpus
@@ -616,7 +642,7 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
         if len(seen_sessions) >= limit:
             break
         raw_sid, resolved_sid = r.session_id, _resolve_lineage(persistence, r.session_id)
-        if raw_sid in excluded_roots or resolved_sid in excluded_roots:
+        if raw_sid in excluded_roots or resolved_sid in excluded_roots or _holds_group_text(persistence, raw_sid):
             continue
         # Skip the current session lineage — UNLESS the hit's transcript has left live context. Three
         # sub-cases: Legacy compression rotation: the FTS hit lives in a session that itself ended with
@@ -698,13 +724,14 @@ def _search_session(persistence, session_id: str, query: str, role_filter: Optio
     result demoted at compaction), selected in SQL so live rows can't fill the scan;
     those lead, then the other lineage sessions under the scroll guard's live-context rule.
     """
-    if not _get_session_meta(persistence, session_id):
+    if not _get_session_meta(persistence, session_id) or _holds_group_text(persistence, session_id):
         return _read_scoped(persistence, session_id, profile)  # same not-found error + cross-profile hint
     scope = list(_quiet(lambda: persistence.lineage.lineage(session_id), (),
                         "compression lineage lookup failed for %s", session_id)) or [session_id]
 
     def _search(scan_limit: int, **narrow):
-        return _search_rows(persistence, query, role_filter, scan_limit, sort, after_ts, before_ts, **narrow)
+        return _search_rows(persistence, query, role_filter, scan_limit, sort, after_ts, before_ts,
+                            exclude_telegram_groups=True, **narrow)
     # The own leg needs no Python filtering, so `limit` rows suffice; the other leg over-fetches for the guard.
     own_sid = current_session_id if current_session_id in scope else None
     own, err = (_loud(lambda: _search(limit, compacted_in_session=own_sid), "FTS5 search failed: %s", "Search failed")
@@ -730,6 +757,8 @@ def _search_session(persistence, session_id: str, query: str, role_filter: Optio
     for r in raw_results:
         if len(hits) >= limit:
             break
+        if _holds_group_text(persistence, r.session_id):
+            continue
         if current_session_id and _anchor_in_live_context(
                 persistence, _get_message_storage_state(persistence, r.message_id), r.session_id, current_session_id):
             live_skipped += 1
@@ -794,7 +823,7 @@ def _resolve_profile_db(profile: str, handles: ExitStack):
 def _read_session(persistence, session_id: str, head: int = 20, tail: int = 10, link_profile: str | None = None) -> str:
     """Read shape: whole session, or ``head`` + ``tail`` messages with a scroll pointer."""
     meta = _get_session_meta(persistence, session_id)
-    if not meta:
+    if not meta or _holds_group_text(persistence, session_id):
         return tool_error(f"session_id not found: {session_id}", success=False)
     rows, err = _loud(lambda: persistence.messages.read_transcript(session_id), "get_messages failed for %s: %s", "failed to load session",
                       session_id)
@@ -845,7 +874,8 @@ def _list_recent_sessions(persistence, limit: int, current_session_id: str | Non
         # cooperative SQLite VM cancellation deadline.
         sessions = persistence.sessions.list_recent_sessions(RecentBrowseQuery(
             limit=limit + 15,  # extra so we can skip current / compression roots
-            exclude_sources=_HIDDEN_SESSION_SOURCES, timeout_seconds=3.0))
+            exclude_sources=_HIDDEN_SESSION_SOURCES, exclude_telegram_groups=True, timeout_seconds=3.0))
+        sessions = [s for s in sessions if not _holds_group_text(persistence, s.session_id)]
         current_root, has_compression_hop = (
             _resolve_to_parent(persistence, current_session_id) if current_session_id else (None, False))
         # Compression continuation: the root was summarised into the live child, so hide
@@ -916,6 +946,8 @@ def _scroll(persistence, session_id: str, around_message_id: int, window: int = 
     # Locate the anchor BEFORE the current-lineage guard (see _anchor_in_live_context).
     anchor_state = _get_message_storage_state(persistence, around_message_id)
     owning = anchor_state.session_id if anchor_state else None
+    if _holds_group_text(persistence, session_id) or (owning and _holds_group_text(persistence, owning)):
+        return tool_error(f"session_id not found: {session_id}", success=False)
     if current_session_id and _anchor_in_live_context(persistence, anchor_state, owning or session_id, current_session_id):
         return tool_error("scroll rejected: anchor lives in the current session lineage (already in your active context)", success=False)
     session_meta = _get_session_meta(persistence, session_id)

@@ -1020,3 +1020,18 @@ def test_gateway_entry_carries_usage_and_peer_columns(backend, scope_a):
     # CONTRACT: the recorded peer columns read back as the display name and the parsed origin object.
     assert e.session.display_name == "Ada"
     assert dict(e.session.origin) == {"platform": "telegram", "chat_id": "c9"}
+
+
+@pytest.mark.parametrize(("chat_id", "chat_type", "listed"), [
+    ("111", "dm", True), ("111", "private", True), ("111", None, True),
+    ("-1001", "group", False), ("-1001", "dm", False), ("111", "supergroup", False), (None, None, False),
+    ("abc", None, False),
+])
+def test_list_recent_sessions_drops_telegram_groups_on_request(backend, scope_a, chat_id, chat_type, listed):
+    s = backend.open(scope_a).sessions
+    s.create(_new("sfc-tg-row", source="telegram", chat_id=chat_id, chat_type=chat_type))
+    s.create(_new("sfc-tg-cli"))
+    query = RecentBrowseQuery(limit=10, exclude_telegram_groups=True)
+    # CONTRACT (fork): exclude_telegram_groups drops a Telegram row unless it is proven a DM; other sources stay.
+    assert {str(e.session_id) for e in s.list_recent_sessions(query)} == {"sfc-tg-cli", *(["sfc-tg-row"] if listed else [])}
+    assert {str(e.session_id) for e in s.list_recent_sessions(RecentBrowseQuery(limit=10))} == {"sfc-tg-cli", "sfc-tg-row"}

@@ -95,6 +95,7 @@ __all__ = [
     "parse_model_config",
     "sanitize_title",
     "session_yolo_enabled",
+    "telegram_group_text",
     "workspace_key",
 ]
 
@@ -722,6 +723,22 @@ class RecentSessionEntry:
     unread: bool
 
 
+def telegram_group_text(source: Optional[str], chat_id: Optional[str], chat_type: Optional[str]) -> Optional[bool]:
+    """Druzhok: whether a session row may hold Telegram group text, which session_search never returns. ``True``: a
+    known group (anything but a DM, as in ``gateway.group_limits``: a chat type other than dm/private, or a negative
+    chat id, which Telegram gives every group). ``None``: unproven, a Telegram row with no chat type whose chat id does
+    not prove a DM (rows older than those columns have neither). ``False``: not a Telegram group. The SQL twin is
+    ``TELEGRAM_GROUP_SESSION_SQL`` in the sqlite store; the two must agree."""
+    if source != "telegram":
+        return False
+    cid, ctype = chat_id or "", (chat_type or "").strip()
+    if cid.startswith("-") or (ctype and ctype.lower() not in ("dm", "private")):
+        return True
+    if not ctype and (not cid or not cid.isdigit()):
+        return None
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class RecentBrowseQuery:
     """Bounds of ``list_recent_sessions``, clamped at construction as the store clamps them: ``limit`` at least 1, ``timeout_seconds`` at least 0, ``candidate_limit`` defaulting to ``max(128, limit * 8)`` within ``[limit, 2048]``, ``lineage_limit`` defaulting to ``min(8192, candidate_limit * 8)`` within ``[candidate_limit, 8192]``."""
@@ -729,6 +746,8 @@ class RecentBrowseQuery:
     limit: int = 20
     exclude_sources: tuple[str, ...] = ()
     timeout_seconds: float = 3.0
+    #: Druzhok: drop every session that may hold Telegram group text (:func:`telegram_group_text` not ``False``).
+    exclude_telegram_groups: bool = False
     candidate_limit: Optional[int] = None
     lineage_limit: Optional[int] = None
 

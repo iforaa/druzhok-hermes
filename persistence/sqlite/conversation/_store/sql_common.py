@@ -25,6 +25,18 @@ _PREVIEW_HEAD_CHARS = 63
 _PREVIEW_SCAFFOLD_WINDOW = 400
 
 
+# Druzhok: a Telegram session whose text session_search never returns; the SQL twin of
+# persistence.conversation.sessions.telegram_group_text (the two must agree). An empty chat type counts as a group
+# unless chat_id proves a DM (Telegram DM ids are positive, group ids negative); rows older than these columns have
+# neither.
+TELEGRAM_KNOWN_GROUP_SQL = """(s.source = 'telegram' AND (
+    COALESCE(s.chat_id, '') LIKE '-%'
+    OR (TRIM(COALESCE(s.chat_type, '')) <> '' AND LOWER(TRIM(s.chat_type)) NOT IN ('dm', 'private'))))"""
+TELEGRAM_UNPROVEN_SQL = """(s.source = 'telegram' AND TRIM(COALESCE(s.chat_type, '')) = ''
+    AND (COALESCE(s.chat_id, '') = '' OR s.chat_id GLOB '*[^0-9]*'))"""
+TELEGRAM_GROUP_SESSION_SQL = f"({TELEGRAM_KNOWN_GROUP_SQL} OR {TELEGRAM_UNPROVEN_SQL})"
+
+
 def escape_like(text: str) -> str:
     """Escape LIKE wildcards (``%``, ``_``) so derived text matches literally; pair with ``ESCAPE '\\'``.
     ``_`` is common in branch names/titles/paths and a substring match must not silently widen."""

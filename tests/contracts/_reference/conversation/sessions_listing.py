@@ -19,6 +19,7 @@ from persistence.conversation.sessions import (
     INTERNAL_LISTING_SOURCES,
     LOCAL_CHAT_PREFIX,
     SKILL_SCAFFOLD_PREFIX,
+    telegram_group_text,
     CronRunEntry,
     CronRunIdentity,
     LiveListingFacts,
@@ -568,6 +569,8 @@ class SessionListingMixin:
         candidates = [
             row for row in table.values()
             if not row["archived"] and not row["hidden"] and row["model_config"].get("_delegate_from") is None and row["source"] not in query.exclude_sources
+            and not (query.exclude_telegram_groups
+                     and telegram_group_text(row["source"], row.get("chat_id"), row.get("chat_type")) is not False)
         ]
         candidates.sort(key=lambda row: (activity_or_start(row), row["started_at"], row["session_id"]), reverse=True)
         children: dict[str, list[str]] = {}

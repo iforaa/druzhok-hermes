@@ -16,6 +16,7 @@ from typing import Any, Callable, Collection, Mapping, Optional, Sequence
 
 from persistence import MessageId, ProfileScope, RowVisibility, SessionId
 from persistence.conversation.messages import CONTENT_JSON_PREFIX
+from persistence.conversation.sessions import telegram_group_text
 from persistence.conversation.search import (
     FTS_TOOL_CONTENT_PREFIX_CHARS,
     MAX_SEARCH_QUERY_CHARS,
@@ -363,6 +364,8 @@ class _Session:
     model: Optional[str]
     started_at: Optional[float]
     delegate_child: bool = False
+    chat_id: Optional[str] = None
+    chat_type: Optional[str] = None
 
 
 @dataclass
@@ -453,7 +456,8 @@ class InMemorySessionSearch:
         for sid, row in store.get("sessions", {}).items():
             started = row["started_at"]
             sessions[sid] = _Session(sid, row["source"], row["model"], started.timestamp() if started is not None else None,
-                                     "_delegate_from" in (row.get("model_config") or {}))
+                                     "_delegate_from" in (row.get("model_config") or {}), row.get("chat_id"),
+                                     row.get("chat_type"))
         out: dict[str, list[_Row]] = {}
         for sid, transcript in transcripts_of(self._backend, scope).items():
             if sid not in sessions:
@@ -548,7 +552,8 @@ class InMemorySessionSearch:
                         limit: int = 20, offset: int = 0, sort: SearchSort = SearchSort.RELEVANCE, include_inactive: bool = False,
                         fields: Optional[Collection[str]] = None, after_ts: Optional[int] = None,
                         before_ts: Optional[int] = None, session_ids: Optional[Sequence[str]] = None,
-                        compacted_in_session: Optional[str] = None) -> tuple[SearchHit, ...]:
+                        compacted_in_session: Optional[str] = None,
+                        exclude_telegram_groups: bool = False) -> tuple[SearchHit, ...]:
         scope = self._backend.scope
         projection = _search_fields(fields)
         if not query or not query.strip():
@@ -561,7 +566,9 @@ class InMemorySessionSearch:
         pool = [row for rows in transcripts.values() for row in rows if _eligible(
             row, include_inactive=include_inactive or left_live is not None, source_filter=source_filter,
             exclude_sources=exclude_sources, role_filter=role_filter, after_ts=after_ts, before_ts=before_ts,
-            session_ids=session_ids) and (left_live is None or row.id in left_live)]
+            session_ids=session_ids) and (left_live is None or row.id in left_live) and not (
+            exclude_telegram_groups and telegram_group_text(row.session.source, row.session.chat_id,
+                                                            row.session.chat_type) is not False)]
         tool_route = bool(role_filter) and "tool" in (role_filter or ())
         if tool_route:
             found = _tool_route(pool, text, sort, limit, offset)

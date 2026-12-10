@@ -1016,6 +1016,7 @@ class SQLiteSessionRepository:
             try:
                 rows = list_recent_sessions_bounded(holder,
                     limit=query.limit, exclude_sources=_listed(query.exclude_sources),
+                    exclude_telegram_groups=query.exclude_telegram_groups,
                     timeout_seconds=query.timeout_seconds, candidate_limit=query.candidate_limit,
                     lineage_limit=query.lineage_limit,
                 )

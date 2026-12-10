@@ -442,3 +442,17 @@ def test_retry_deferred_search_recovery_is_false_with_nothing_deferred(backend, 
     assert store_a.search.retry_deferred_search_recovery() is False
     assert store_a.search.retry_deferred_search_recovery() is False
     assert ids(backend, scope_a, "web_search") == [rows[3]]
+
+
+def test_exclude_telegram_groups_drops_unproven_and_group_sessions(backend, scope_a):
+    from persistence.conversation.messages import NewMessage
+    from persistence.conversation.sessions import NewSession
+    store = backend.open(scope_a)
+    rows = {}
+    for sid, source, chat_id, chat_type in (("tg-dm", "telegram", "111", "dm"), ("tg-group", "telegram", "-1001", "group"),
+                                             ("tg-legacy", "telegram", None, None), ("cli", "cli", None, None)):
+        store.sessions.create(NewSession(session_id=sid, source=source, chat_id=chat_id, chat_type=chat_type))
+        rows[sid] = store.messages.append(sid, NewMessage.from_live({"role": "user", "content": "groupfilter needle"}))
+    # CONTRACT (fork): exclude_telegram_groups keeps a proven Telegram DM and other sources, drops the rest.
+    assert set(ids(backend, scope_a, "groupfilter", exclude_telegram_groups=True)) == {rows["tg-dm"], rows["cli"]}
+    assert set(ids(backend, scope_a, "groupfilter")) == set(rows.values())
