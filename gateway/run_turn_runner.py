@@ -1552,7 +1552,7 @@ class TurnRunner(GatewayTurnProgressMixin, GatewaySessionAgentMixin):
             setattr(agent, TURN_BASE_ATTR, int(getattr(agent, "session_output_tokens", 0) or 0))
         from gateway import user_device_bridge
         from gateway.group_limits import is_limited_group
-        # device="user" calls of this turn reach the session's device; a limited group never reaches one (Druzhok).
+        # device="user" calls of this turn reach the session's device; a limited group never reaches one (fork).
         device_token = None if is_limited_group(ctx.source) else user_device_bridge.bind_turn(self)
         try:
             agent_history, observed_group_context, history_media_paths = self._load_turn_history(agent, reused_cached_agent)

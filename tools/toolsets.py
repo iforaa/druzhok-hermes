@@ -62,7 +62,7 @@ tool_registry.core_tool_names = frozenset(_HERMES_CORE_TOOLS)
 
 # Webhook payloads are untrusted third-party content: no file/system execution.
 _HERMES_WEBHOOK_SAFE_TOOLS = ["web_search", "web_extract", "vision_analyze", "clarify"]
-_SITES_TOOLS = ["site_publish", "site_delete"]  # Druzhok: each is off until DRUZHOK_SITES_ENABLED=1 (tools/site_tools.py)
+_SITES_TOOLS = ["site_publish", "site_delete"]  # Fork: each is off until HERMES_SITES_ENABLED=1 (tools/site_tools.py)
 
 
 def _ts(description, tools=(), includes=(), **extra):
@@ -724,7 +724,7 @@ CONFIGURABLE_TOOLSETS = [
     ("discord",         "💬 Discord (read/participate)", "fetch messages, search members, create thread"),
     ("discord_admin",   "🛡️  Discord Server Admin",    "list channels/roles, pin, assign roles"),
     ("computer_use",     "🖱️  Computer Use (macOS/Windows/Linux)", "background desktop control via cua-driver"),
-    # Druzhok: listing it here is what keeps _recover_platform_native_toolsets from adding it to a saved list.
+    # Fork: listing it here is what keeps _recover_platform_native_toolsets from adding it to a saved list.
     ("sites",            "🌍 Sites",                    "site_publish, site_delete"),
 ]
 

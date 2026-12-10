@@ -165,7 +165,7 @@ def _tool_defs_cache_key(
     except (FileNotFoundError, OSError, ImportError):
         cfg_fp = None
     from terminal_backends.hosted_scope import hosted_scope
-    from gateway.group_limits import in_limited_group_turn  # health: allow PLC0415 -- druzhok: a tool loads gateway modules only when it runs, never at import
+    from gateway.group_limits import in_limited_group_turn  # health: allow PLC0415 -- fork: a tool loads gateway modules only when it runs, never at import
     return (
         in_limited_group_turn(),
         registry.current_scope_key(), frozenset(enabled_toolsets) if enabled_toolsets is not None else None,

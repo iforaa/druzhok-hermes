@@ -33,7 +33,7 @@ def is_unattended(row) -> bool:
     if ('local_automation_v1' in payload or 'kanban_card_v1' in payload
             or 'automation' in native or 'webhook_delivery' in native):
         return True
-    # Druzhok: a limited Telegram group cannot send /discard or /new (group_limits drops every slash
+    # Fork: a limited Telegram group cannot send /discard or /new (group_limits drops every slash
     # command), so a paused group FIFO would never resume. Its lost turn settles like an automation's.
     from gateway.group_limits import is_limited_group_chat
     source = native.get('source') or {}

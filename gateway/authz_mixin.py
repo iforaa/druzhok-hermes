@@ -866,7 +866,7 @@ class GatewayAuthorizationMixin:
     def _is_user_authorized(self, source: SessionSource, *, allow_adapter_delegation: bool = True) -> bool:
         """Whether a user may use the bot.
 
-        A Telegram group is decided by ``DRUZHOK_GROUP_CHATS`` alone, ahead of all of this; the Telegram
+        A Telegram group is decided by ``HERMES_GROUP_CHATS`` alone, ahead of all of this; the Telegram
         group paths below stay only for upstream parity and cannot run. Otherwise, order:
         trusted-upstream delegation, chat-scoped group allowlists, ``{PLATFORM}_ALLOW_BOTS``,
         per-platform allow-all, adapter role auth, pairing store, env/config allowlists,
@@ -887,7 +887,7 @@ class GatewayAuthorizationMixin:
         if local_verdict is not None:
             return local_verdict
 
-        # Druzhok: a Telegram group is admitted by this list and nothing else, owner included.
+        # Fork: a Telegram group is admitted by this list and nothing else, owner included.
         from gateway.group_limits import group_chat_approved, is_limited_group
         if is_limited_group(source):
             return group_chat_approved(source.chat_id)
@@ -910,7 +910,7 @@ class GatewayAuthorizationMixin:
         platform_allow_env = authz_field(source.platform.value, "allowed_users_env", entry) or ""
         platform_allow_all_var = authz_field(source.platform.value, "allow_all_env", entry) or ""
         if platform_allow_all_var and _env_truthy(platform_allow_all_var):
-            # Druzhok patch: only bypass auth for non-DM chats. DMs still
+            # Fork patch: only bypass auth for non-DM chats. DMs still
             # require pairing/allowlist so strangers can't talk to the bot.
             if source.chat_type != "dm":
                 return True

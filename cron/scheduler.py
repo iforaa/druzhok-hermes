@@ -611,7 +611,7 @@ _running_worker_pids: dict[tuple, int] = {}
 # (``GatewayChildDispatch.mode == "scoped"``). Only that worker outlives a gateway restart: a
 # systemd stop kills the service cgroup, so a ``degraded`` direct subprocess (no reachable user
 # bus) dies with the gateway even though it is external. The gateway's restart after-turn wait
-# skips exactly this set — see ``get_restart_wait_cron_counts``. (Druzhok: cron never launches a
+# skips exactly this set — see ``get_restart_wait_cron_counts``. (Fork: cron never launches a
 # degraded worker; that fire runs in-process, see ``_launch_external_cron_worker``.)
 _scope_isolated_job_ids: set = set()
 _running_lock = threading.Lock()
@@ -2791,7 +2791,7 @@ def _compose_run_delivery(
     """Text to deliver for a finished run. Returns ``(deliver_content, blocked_config,
     silent_alert, incident_acked, failure_incident_id)``; ``silent_alert``: an alert-once marker
     says the operator was already told, deliver nothing. ``agent_declared``: *error* is the
-    agent's own ``[CRON_FAILURE]`` evidence, delivered verbatim. Druzhok: with
+    agent's own ``[CRON_FAILURE]`` evidence, delivered verbatim. Fork: with
     ``display.end_user_mode`` on, every failure text becomes ``gateway.cron_failure_end_user``."""
     err = str(error) if error else ""
     runtime_error = "" if agent_declared else err  # An agent may quote a previous preflight error.
@@ -2836,7 +2836,7 @@ def _compose_run_delivery(
 
 
 def _end_user_failure_text(job: dict, text: str) -> str:
-    """Druzhok (display.end_user_mode): a failure reaches the chat as one short catalog line, never
+    """Fork (display.end_user_mode): a failure reaches the chat as one short catalog line, never
     the raw error, job id, CLI commands or paths; the run output and the log keep the details. Every
     failure text goes through here: ``_compose_run_delivery``, the crash path ``_deliver_crash_failure``
     and the delivery-failed notice (``cron.delivery_outcome.record_delivery_result``)."""
@@ -3479,11 +3479,11 @@ def _launch_external_cron_worker(job: dict) -> bool:
 
     Returns ``False`` outside a managed systemd gateway (in-process path). In
     managed topology the job goes to an external worker with the #101940
-    ownership handoff in a transient user scope. Druzhok: when no user D-Bus
+    ownership handoff in a transient user scope. Fork: when no user D-Bus
     session exists (and ``cron.require_restart_safe_scope`` is false) it also
     returns ``False``: the fire runs in the gateway through its in-process owner
     (upstream launched a direct subprocess, whose only way to the owner is a
-    loopback WebSocket that druzhok's per-bot egress firewall drops).
+    loopback WebSocket that the host's per-bot egress firewall drops).
 
     A fire routed to a profile other than the process's own is multiplexed at THIS boundary too.
     ``run_one_job`` switches the context on in ``_install_fire_secret_scope``, which runs AFTER
@@ -3536,9 +3536,9 @@ def _launch_external_cron_worker(job: dict) -> bool:
     if dispatch.mode == "in_process":
         return False
     if dispatch.mode == "degraded":
-        # Druzhok: without a user scope the worker shares the service cgroup, so a restart kills it
+        # Fork: without a user scope the worker shares the service cgroup, so a restart kills it
         # like an in-process run, and its only way to the owner is the gateway's loopback WebSocket on
-        # a random port, which druzhok's per-bot egress firewall drops (every fire then failed with
+        # a random port, which the host's per-bot egress firewall drops (every fire then failed with
         # "Gateway connection failed; no local fallback"). Run it here, through the in-process owner.
         return False
 

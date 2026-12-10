@@ -697,7 +697,7 @@ class GatewayTurnHygieneMixin:
         _hyg_checkpoint_required = _is_truthy(
             ((_load_cfg() or {}).get("compression") or {}).get("checkpoint_required"), default=False,
         )
-        # Druzhok: a group transcript never reaches the owner's memory provider through a checkpoint.
+        # Fork: a group transcript never reaches the owner's memory provider through a checkpoint.
         from gateway.group_limits import is_limited_group
         _hyg_group = is_limited_group(session_entry.origin)
         _hyg_agent = AIAgent(

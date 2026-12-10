@@ -755,7 +755,7 @@ def hosted_owner(tmp_path, monkeypatch):
     loop.close()
     close_stores_under(store.persistence.scope.profile_dir)
 # Druzhok: upstream tests of Telegram group behaviour this fork removes on purpose. A group is admitted
-# by DRUZHOK_GROUP_CHATS alone and no group member presses a gated button (tests/gateway/test_group_limits.py).
+# by HERMES_GROUP_CHATS alone and no group member presses a gated button (tests/gateway/test_group_limits.py).
 _REMOVED_BY_GROUP_LIMITS = (
     "test_multiplex_interactive_auth.py::test_routed_primary_callback_uses_routed_pairing_store_and_transport_allowlist",
     "test_multiplex_interactive_auth.py::test_bot_sender_reaches_allow_bots_policy_through_callback",

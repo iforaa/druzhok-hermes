@@ -1,6 +1,6 @@
-"""Druzhok: limits for Telegram group chats, where every member is an untrusted stranger.
+"""Fork: limits for Telegram group chats, where every member is an untrusted stranger.
 
-A group runs only if its id is in ``DRUZHOK_GROUP_CHATS``. Its turns get ``group_toolsets`` (else
+A group runs only if its id is in ``HERMES_GROUP_CHATS``. Its turns get ``group_toolsets`` (else
 ``["web"]``), no owner memory, no context files, no slash commands and no ``@`` references. The only
 local files that go out are the pictures ``image_generate`` made in that same turn (the turn's outbox),
 each approved once for that chat while its delivery runs; ``group_media`` lists the inbound kinds a
@@ -22,7 +22,7 @@ from gateway.platforms._shared import platform_gate_env
 
 logger = logging.getLogger(__name__)
 
-GROUP_CHATS_ENV = "DRUZHOK_GROUP_CHATS"
+GROUP_CHATS_ENV = "HERMES_GROUP_CHATS"
 FALLBACK_TOOLSETS = ("web",)
 # Not even a config value opens these: ``memory`` loads MEMORY.md and USER.md whatever skip_memory says.
 NEVER_TOOLSETS = frozenset({"memory", "session_search", "sites"})

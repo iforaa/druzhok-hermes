@@ -187,7 +187,7 @@ class GatewaySessionAgentMixin:
             gateway_session_key=ctx.session_key, persistence=getattr(runner, "persistence", None),
             # Reload from disk — do not reuse the startup snapshot.
             # See #60955.
-            # Druzhok: a group turn cannot fail over onto a runtime the limits do not reach.
+            # Fork: a group turn cannot fail over onto a runtime the limits do not reach.
             fallback_model=None if api_runtime_locked() or limited else self._runner._refresh_fallback_model(),
             skip_context_files=skip_context_files,
             # Keep the persona even with minimal context: soul identity is one small file.
@@ -219,7 +219,7 @@ class GatewaySessionAgentMixin:
         skip_context_files = limited or self._skip_context_files(platform_key)
         # The session's user computer (gateway/user_device_bridge.py): its tools and prompt block are
         # built into the agent, so turning it on/off or another device attaching rebuilds it.
-        # Druzhok: a limited group never gets a user computer's tools.
+        # Fork: a limited group never gets a user computer's tools.
         device = None if limited else turn_device(self)
         cache_keys = runner._extract_cache_busting_config(ctx.user_config)
         if device:

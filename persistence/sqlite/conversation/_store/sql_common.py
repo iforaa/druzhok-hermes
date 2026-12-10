@@ -25,7 +25,7 @@ _PREVIEW_HEAD_CHARS = 63
 _PREVIEW_SCAFFOLD_WINDOW = 400
 
 
-# Druzhok: a Telegram session whose text session_search never returns; the SQL twin of
+# Fork: a Telegram session whose text session_search never returns; the SQL twin of
 # persistence.conversation.sessions.telegram_group_text (the two must agree). An empty chat type counts as a group
 # unless chat_id proves a DM (Telegram DM ids are positive, group ids negative); rows older than these columns have
 # neither.

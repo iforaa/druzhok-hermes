@@ -1,4 +1,4 @@
-# health: allow FILE_LINES -- druzhok fork: small group-limits hooks, kept in place so update-hermes can carry them
+# health: allow FILE_LINES -- our fork: small group-limits hooks, kept in place so update-hermes can carry them
 """Base platform adapter interface; every platform adapter inherits from BasePlatformAdapter."""
 
 import asyncio
@@ -3856,7 +3856,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         event._native_media_origin = (
             (event.source.platform.value, str(event.source.chat_id))
             if event.media_urls and event.source is not None and not event.internal else None)
-        # Druzhok: before any busy-session path can queue it or dispatch it inline.
+        # Fork: before any busy-session path can queue it or dispatch it inline.
         from gateway.group_limits import refuses_group_command
         if refuses_group_command(event):
             logger.info("[%s] Dropping a slash command from group chat %s", self.name, event.source.chat_id)
@@ -4220,7 +4220,7 @@ class BasePlatformAdapter(_SessionModelSettingsMixin, ABC):
         if images:
             logger.info("[%s] Extracted %d image(s) to send as attachments", self.name, len(images))
             await live._send_image_batch(event, images, metadata, human_delay, record_delivery)
-        from gateway.group_limits import group_delivery  # Druzhok: a group's pictures are approved only now
+        from gateway.group_limits import group_delivery  # Fork: a group's pictures are approved only now
         with group_delivery(event.source, media_files, local_files):
             await live._deliver_media_attachments(
                 event, media_files, local_files,

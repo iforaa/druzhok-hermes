@@ -273,7 +273,7 @@ def pause_notice(authority, ref, reason):
         # Transient: queued behind work already running on this conversation (a worker execution).
         return t('gateway.ingress.busy')
     if reason == 'unknown_execution':
-        # Druzhok: end users (display.end_user_mode) cannot run /discard, and the bot is not "Hermes" to them.
+        # Fork: end users (display.end_user_mode) cannot run /discard, and the bot is not "Hermes" to them.
         from gateway.run_config_loaders import GatewayConfigLoadersMixin
         if GatewayConfigLoadersMixin._load_end_user_mode():
             return t('gateway.ingress.lost_turn_end_user')

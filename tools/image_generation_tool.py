@@ -839,7 +839,7 @@ def _handle_image_generate(args, **kw):
     aspect_ratio = args.get("aspect_ratio", DEFAULT_ASPECT_RATIO)
     upscale = args.get("upscale")
     task_id = kw.get("task_id")
-    from gateway.group_limits import has_reference, in_limited_group_turn  # health: allow PLC0415 -- druzhok: a tool loads gateway modules only when it runs, never at import
+    from gateway.group_limits import has_reference, in_limited_group_turn  # health: allow PLC0415 -- fork: a tool loads gateway modules only when it runs, never at import
     verified_edit_route = None
     group_sources = (has_reference(args.get("image_url")) or has_reference(args.get("reference_image_urls"))
                      or (args.get("image_url") is not None and not isinstance(args["image_url"], str))
@@ -847,7 +847,7 @@ def _handle_image_generate(args, **kw):
                          and not isinstance(args["reference_image_urls"], list))
                      or bool(args.get("reference_image_urls")))
     if in_limited_group_turn() and group_sources:
-        from gateway.group_image_refs import resolve_references  # health: allow PLC0415 -- druzhok: a tool loads gateway modules only when it runs, never at import
+        from gateway.group_image_refs import resolve_references  # health: allow PLC0415 -- fork: a tool loads gateway modules only when it runs, never at import
         try:
             image_url, reference_image_urls, verified_edit_route = resolve_references(
                 args.get("image_url"), args.get("reference_image_urls"), prompt)
@@ -1052,11 +1052,11 @@ def _build_dynamic_image_schema() -> dict[str, Any]:
         "file path; reference it in your response using the current "
         "platform's file-delivery convention."
     )
-    from gateway.group_limits import in_limited_group_turn  # health: allow PLC0415 -- druzhok: a tool loads gateway modules only when it runs, never at import
+    from gateway.group_limits import in_limited_group_turn  # health: allow PLC0415 -- fork: a tool loads gateway modules only when it runs, never at import
     group = in_limited_group_turn()
     info = _active_image_capabilities()
     if group:
-        from gateway.group_image_refs import edit_capabilities  # health: allow PLC0415 -- druzhok: a tool loads gateway modules only when it runs, never at import
+        from gateway.group_image_refs import edit_capabilities  # health: allow PLC0415 -- fork: a tool loads gateway modules only when it runs, never at import
         editing = edit_capabilities()
         if editing:
             info.update(editing)

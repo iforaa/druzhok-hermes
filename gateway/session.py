@@ -1064,7 +1064,7 @@ class SessionStore(
         # Phase 3 (no lock): recovery + create + save + DB ops.
         if decision.restore_owner is not None:
             self._route_restore(decision, session_key)
-        # Druzhok: a durable row cannot prove it was created under the group limits, so never adopt one.
+        # Fork: a durable row cannot prove it was created under the group limits, so never adopt one.
         if decision.needs_recover and decision.prev_session_id is None and not is_limited_group(source):
             self._route_recover(decision, session_key, source, now)
         create_kwargs = None
@@ -1117,7 +1117,7 @@ class SessionStore(
             stale_hit = checks is not None and ((checked and checks.is_stale) or bool(
                 healed and checks.tip_is_delegate_child and entry.session_id == checks.canonical_id))
             reset_reason = checks.reset_reason if checked else None
-            # Druzhok: a compression-tip heal must not carry an unmarked group session past the limits.
+            # Fork: a compression-tip heal must not carry an unmarked group session past the limits.
             if not checked and self._route_reset_reason(entry) == "group_limits":
                 reset_reason = "group_limits"
             if stale_hit and checks and checks.delegate_owner and not reset_reason:
@@ -1585,7 +1585,7 @@ def build_session_context(
         thread_sessions_per_user=getattr(config, "thread_sessions_per_user", False),
     )
     actor = event if getattr(event, "user_id", None) is not None else source
-    # Druzhok: a home channel names the owner's chat; a group's prompt must not.
+    # Fork: a home channel names the owner's chat; a group's prompt must not.
     from gateway.group_limits import is_limited_group
     context = SessionContext(
         source=source, connected_platforms=connected, shared_multi_user_session=shared,

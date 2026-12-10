@@ -438,11 +438,11 @@ def _core_tool_names() -> frozenset[str]:
 
 # Session-gated GUI toolsets: off ``_HERMES_CORE_TOOLS`` so non-GUI clients never pay
 # their schema; once enabled they stay direct unless the deferral list names them.
-# Druzhok: toolsets a bot's prompt names as tools to call, so they never defer. ``sites``'s check_fn
-# spares every bot without hosting the schema; ``mcp-cleohub`` is the CleoHub MCP server druzhok writes
+# Fork: toolsets a bot's prompt names as tools to call, so they never defer. ``sites``'s check_fn
+# spares every bot without hosting the schema; ``mcp-cleohub`` is the CleoHub MCP server the host writes
 # into every bot's config (other MCP servers still defer). No GUI surface: out_of_scope_reason skips them.
-_DRUZHOK_DIRECT_TOOLSETS = frozenset({"sites", "mcp-cleohub"})
-_DIRECT_SURFACE_TOOLSETS = CLIENT_SURFACE_TOOLSETS | TOOLSET_SESSION_PLATFORMS.keys() | _DRUZHOK_DIRECT_TOOLSETS
+_FORK_DIRECT_TOOLSETS = frozenset({"sites", "mcp-cleohub"})
+_DIRECT_SURFACE_TOOLSETS = CLIENT_SURFACE_TOOLSETS | TOOLSET_SESSION_PLATFORMS.keys() | _FORK_DIRECT_TOOLSETS
 
 # Event-triggered tools deferred BY DEFAULT (a catalog stub suffices). Keep the curated
 # list in DEFAULT_CONFIG so config discovery and runtime behavior cannot drift. An explicit
@@ -457,8 +457,8 @@ _DEFAULT_DEFERRED_TOOLS: frozenset[str] = frozenset(DEFAULT_CONFIG["tools"]["too
 
 def is_deferrable_tool_name(name: str, defer_tools: Optional[frozenset] = None) -> bool:
     """True if a tool is *eligible* for deferral: named in ``defer_tools`` (curated set or
-    user override), OR an MCP tool (except ``_DRUZHOK_DIRECT_TOOLSETS``), OR neither core nor a
-    direct-surface toolset (session-gated GUI surfaces plus druzhok's ``sites``/``mcp-cleohub``;
+    user override), OR an MCP tool (except ``_FORK_DIRECT_TOOLSETS``), OR neither core nor a
+    direct-surface toolset (session-gated GUI surfaces plus the fork's ``sites``/``mcp-cleohub``;
     i.e. a plugin tool). Bridge names never defer."""
     if name in BRIDGE_TOOL_NAMES:
         return False
@@ -468,7 +468,7 @@ def is_deferrable_tool_name(name: str, defer_tools: Optional[frozenset] = None) 
         return False
     toolset = _registry_toolset(name)  # None (unregistered/malformed) never defers
     return toolset is not None and (
-        (toolset.startswith("mcp-") and toolset not in _DRUZHOK_DIRECT_TOOLSETS)
+        (toolset.startswith("mcp-") and toolset not in _FORK_DIRECT_TOOLSETS)
         or toolset not in _DIRECT_SURFACE_TOOLSETS)
 
 
@@ -867,7 +867,7 @@ def out_of_scope_reason(name: str) -> Optional[str]:
     (the generic message still applies). Fail-open: never raises."""
     try:
         toolset = _registry_toolset(name)
-        if toolset in _DIRECT_SURFACE_TOOLSETS and toolset not in _DRUZHOK_DIRECT_TOOLSETS:
+        if toolset in _DIRECT_SURFACE_TOOLSETS and toolset not in _FORK_DIRECT_TOOLSETS:
             return (f"'{name}' needs a desktop-app session with a GUI surface (preview/terminal panes). "
                     "This session has none: use it only from the Hermes desktop app, not via tool_search.")
     except Exception:

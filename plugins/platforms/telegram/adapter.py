@@ -712,13 +712,13 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
     _env_allowlist_decision = staticmethod(env_allowlist_decision)
 
     def toolsets_for_source(self, source) -> Optional[list[str]]:
-        """Druzhok: a group turn's toolsets; ``resolve_group_toolsets`` fails closed on a bad value."""
+        """Fork: a group turn's toolsets; ``resolve_group_toolsets`` fails closed on a bad value."""
         if source.chat_type in ("dm", "private"):
             return None
         return (getattr(self.config, "extra", None) or {}).get("group_toolsets")
 
     def _group_file_refused(self, chat_id, path: str) -> Optional[SendResult]:
-        """Druzhok: the last gate for a local file to a group (``telegram_group_files``)."""
+        """Fork: the last gate for a local file to a group (``telegram_group_files``)."""
         return group_file_refused(self, chat_id, path)
 
     def _is_callback_user_authorized(
@@ -730,7 +730,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             return False
         refresh_telegram_gates(self)
         normalized_chat_type = self._normalize_chat_type(chat_type, is_forum=thread_id is not None)
-        # Druzhok: every member of an approved group is authorized to talk; none may press a gated button.
+        # Fork: every member of an approved group is authorized to talk; none may press a gated button.
         if normalized_chat_type in {"group", "forum", "channel"}:
             return False
         # Preferred: the auth callback GatewayRunner injects (set_authorization_check) → full

@@ -290,9 +290,9 @@ def _warn_scope_degraded_once(detail: str, *, consequence: str) -> None:
     logger.warning("%s; %s", detail, consequence)
 
 
-# Druzhok: cron runs a degraded fire inside the gateway (cron/scheduler.py _launch_external_cron_worker).
+# Fork: cron runs a degraded fire inside the gateway (cron/scheduler.py _launch_external_cron_worker).
 _CRON_DEGRADED_CONSEQUENCE = (
-    "cron jobs run inside the gateway process (druzhok fork) without restart-safe isolation "
+    "cron jobs run inside the gateway process (this fork) without restart-safe isolation "
     "(a gateway restart mid-job interrupts them). Set cron.require_restart_safe_scope=true in "
     "config.yaml to fail closed instead (every agent cron job is then refused on this host)."
 )
@@ -312,7 +312,7 @@ class GatewayChildDispatch(NamedTuple):
     ``degraded``: no user scope could be created; ``argv`` is the direct command and
     the caller launches it as an external subprocess (kanban and other callers) — the
     distinct mode exists so this case never silently collapses into ``in_process``.
-    Druzhok exception: cron runs a degraded fire in-process on purpose (its worker could
+    Fork exception: cron runs a degraded fire in-process on purpose (its worker could
     reach the owner only over a loopback WebSocket the bot firewall drops).
     """
 

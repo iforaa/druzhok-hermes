@@ -58,9 +58,9 @@ def test_no_usable_list_refuses_every_group_even_the_owner(monkeypatch, raw):
     monkeypatch.setenv("GATEWAY_ALLOW_ALL_USERS", "true")
     monkeypatch.setenv("TELEGRAM_GROUP_ALLOWED_CHATS", GROUP_ID)
     if raw is None:
-        monkeypatch.delenv("DRUZHOK_GROUP_CHATS", raising=False)
+        monkeypatch.delenv("HERMES_GROUP_CHATS", raising=False)
     else:
-        monkeypatch.setenv("DRUZHOK_GROUP_CHATS", raw)
+        monkeypatch.setenv("HERMES_GROUP_CHATS", raw)
     runner = _runner()
     for chat_type in ("group", "forum", "channel"):
         assert not runner._is_user_authorized(_group(user_id=OWNER_ID, chat_type=chat_type))
@@ -68,7 +68,7 @@ def test_no_usable_list_refuses_every_group_even_the_owner(monkeypatch, raw):
 
 
 def test_unlisted_group_is_refused_and_a_listed_one_admits_any_member(monkeypatch):
-    monkeypatch.setenv("DRUZHOK_GROUP_CHATS", f" {GROUP_ID} , -5")
+    monkeypatch.setenv("HERMES_GROUP_CHATS", f" {GROUP_ID} , -5")
     runner = _runner()
     assert runner._is_user_authorized(_group())
     assert runner._is_user_authorized(_group(chat_id="-5", chat_type="forum"))
@@ -78,7 +78,7 @@ def test_unlisted_group_is_refused_and_a_listed_one_admits_any_member(monkeypatc
 
 
 def test_a_listed_id_never_admits_a_dm(monkeypatch):
-    monkeypatch.setenv("DRUZHOK_GROUP_CHATS", STRANGER_ID)
+    monkeypatch.setenv("HERMES_GROUP_CHATS", STRANGER_ID)
     assert not _runner()._is_user_authorized(_dm(STRANGER_ID))
 
 
@@ -91,7 +91,7 @@ def test_dm_authorization_is_unchanged(monkeypatch):
 
 
 def test_a_group_member_cannot_press_a_gated_button(monkeypatch):
-    monkeypatch.setenv("DRUZHOK_GROUP_CHATS", GROUP_ID)
+    monkeypatch.setenv("HERMES_GROUP_CHATS", GROUP_ID)
     adapter = _adapter()
     adapter.set_authorization_check(lambda *a, **k: True)
     assert not adapter._is_callback_user_authorized(STRANGER_ID, chat_id=GROUP_ID, chat_type="group")
@@ -133,7 +133,7 @@ def test_a_wildcard_or_composite_cannot_open_owner_data(selection):
 
 def test_nothing_is_added_back_to_a_group_list(monkeypatch):
     """Saved list, recovered natives, plugin toolsets and MCP servers all stay out, ``sites`` first."""
-    monkeypatch.setenv("DRUZHOK_SITES_ENABLED", "1")
+    monkeypatch.setenv("HERMES_SITES_ENABLED", "1")
     config = {
         "platform_toolsets": {"telegram": ["terminal", "file", "sites", "memory", "session_search"]},
         "mcp_servers": {"owner_mcp": {"command": "x"}},
@@ -152,7 +152,7 @@ def test_config_cannot_open_owner_data_toolsets():
 def test_sites_is_absent_from_group_schemas_and_on_in_a_dm(monkeypatch):
     from model_tools import get_tool_definitions
 
-    monkeypatch.setenv("DRUZHOK_SITES_ENABLED", "1")
+    monkeypatch.setenv("HERMES_SITES_ENABLED", "1")
     assert "sites" in _resolve(_adapter({"group_toolsets": ["web"]}), _dm())
     group = _resolve(_adapter({"group_toolsets": ["web"]}), _group())
     names = {d["function"]["name"] for d in get_tool_definitions(enabled_toolsets=group, quiet_mode=True)}
@@ -385,7 +385,7 @@ def test_proxy_mode_never_runs_a_group_turn_on_the_remote_agent(source, refused)
 
 
 def test_a_stored_reply_never_reaches_an_unapproved_group(monkeypatch):
-    monkeypatch.setenv("DRUZHOK_GROUP_CHATS", "-5")
+    monkeypatch.setenv("HERMES_GROUP_CHATS", "-5")
     adapter = _adapter()
     adapter.send = AsyncMock(return_value=SimpleNamespace(success=True))
     runner = _runner(adapter)
@@ -563,7 +563,7 @@ def test_group_media_is_not_analysed_and_no_local_path_is_shown():
 
 
 def _admission_runner(monkeypatch):
-    monkeypatch.setenv("DRUZHOK_GROUP_CHATS", GROUP_ID)
+    monkeypatch.setenv("HERMES_GROUP_CHATS", GROUP_ID)
     runner = _runner(_adapter())
     runner._scale_to_zero_note_real_inbound = MagicMock()
     runner._hm_pre_gateway_dispatch_hook = AsyncMock(side_effect=lambda event, source: event)

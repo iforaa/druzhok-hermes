@@ -159,7 +159,7 @@ def _resolve_lineage(persistence, session_id: str) -> str:
 
 
 def _holds_group_text(persistence, session_id: str) -> bool:
-    """Druzhok: every shape asks this before returning a session's text. A stranger wrote in a Telegram group, and
+    """Fork: every shape asks this before returning a session's text. A stranger wrote in a Telegram group, and
     this tool runs in turns with terminal and memory. An ancestor counts, because compression and branching carry its
     text into the child; a failed lookup counts too. A row with no chat fields (older than those columns) hides itself
     and whatever descends from it, except a session proven to be a Telegram DM: a lineage stays in one chat, so that

@@ -724,7 +724,7 @@ class RecentSessionEntry:
 
 
 def telegram_group_text(source: Optional[str], chat_id: Optional[str], chat_type: Optional[str]) -> Optional[bool]:
-    """Druzhok: whether a session row may hold Telegram group text, which session_search never returns. ``True``: a
+    """Fork: whether a session row may hold Telegram group text, which session_search never returns. ``True``: a
     known group (anything but a DM, as in ``gateway.group_limits``: a chat type other than dm/private, or a negative
     chat id, which Telegram gives every group). ``None``: unproven, a Telegram row with no chat type whose chat id does
     not prove a DM (rows older than those columns have neither). ``False``: not a Telegram group. The SQL twin is
@@ -746,7 +746,7 @@ class RecentBrowseQuery:
     limit: int = 20
     exclude_sources: tuple[str, ...] = ()
     timeout_seconds: float = 3.0
-    #: Druzhok: drop every session that may hold Telegram group text (:func:`telegram_group_text` not ``False``).
+    #: Fork: drop every session that may hold Telegram group text (:func:`telegram_group_text` not ``False``).
     exclude_telegram_groups: bool = False
     candidate_limit: Optional[int] = None
     lineage_limit: Optional[int] = None

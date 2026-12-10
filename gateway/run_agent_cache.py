@@ -136,7 +136,7 @@ class GatewayAgentCacheMixin:
                 # skip_context_files changes the agent's frozen system prompt (context files in vs out):
                 # a toggled edit must rebuild the cached agent, not silently reuse it.
                 bool(skip_context_files),
-                # Druzhok: an agent holding owner memory is never reused for a group turn.
+                # Fork: an agent holding owner memory is never reused for a group turn.
                 bool(skip_memory),
             ],
             sort_keys=True, default=str,
