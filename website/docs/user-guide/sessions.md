@@ -926,7 +926,11 @@ scan itself fails the command refuses because it cannot prove the store is
 quiet; `--force` waives only that case after you have stopped every Hermes
 process yourself — a process the scan does find is always refused. Enabling
 WAL is also refused when the store sits on a cross-VM filesystem (virtiofs/9p),
-where WAL shared memory corrupts silently.
+where WAL shared memory corrupts silently. A gVisor sandbox shows its data mounts as
+9p, but one sentry serves all file access inside it, so WAL is safe there: the
+sandbox launcher sets `HERMES_ALLOW_WAL_ON_SANDBOX_FS=1` to lift the refusal,
+as long as nothing outside the sandbox opens the databases live. Leave it unset
+everywhere else.
 
 
 ## Importing Sessions from Claude Code and Codex CLI

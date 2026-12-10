@@ -182,6 +182,8 @@ _HERMES_BEHAVIORAL_VARS = frozenset({
     "HERMES_BUNDLED_PLUGINS",
     "HERMES_DEV",
     "HERMES_CONTAINER",
+    # A gVisor launcher sets this; set, it hides every 9p/virtiofs mount from the cross-VM WAL guard.
+    "HERMES_ALLOW_WAL_ON_SANDBOX_FS",
     "HERMES_EPHEMERAL_SYSTEM_PROMPT",
     "HERMES_TIMEZONE",
     "HERMES_REDACT_SECRETS",

@@ -283,7 +283,15 @@ def _mountinfo_fstype(directory: str, mountinfo_path: str = "/proc/self/mountinf
 
 
 def _detect_cross_vm_fs(directory: str, mountinfo_path: str = "/proc/self/mountinfo") -> bool:
-    """True only when ``directory`` sits on a virtiofs/9p mount per ``mountinfo_path``."""
+    """True only when ``directory`` sits on a virtiofs/9p mount per ``mountinfo_path``.
+
+    In a gVisor sandbox the data mounts read as ``9p`` (gofer, ``trans=fd``), yet all file access goes through one
+    sentry, so -shm is coherent and WAL is safe. Detecting gVisor would not prove that: a mount shared live with the
+    host or another sandbox is still unsafe, and only the launcher knows the mount layout. So the launcher opts in
+    with ``HERMES_ALLOW_WAL_ON_SANDBOX_FS=1`` when nothing outside the sandbox opens these databases live."""
+    # health: allow HX002 -- a fact of the launch sandbox that only its launcher knows, not a user setting
+    if os.environ.get("HERMES_ALLOW_WAL_ON_SANDBOX_FS") == "1":
+        return False
     if sys.platform != "linux":
         return False
     return _mountinfo_fstype(directory, mountinfo_path) in _CROSS_VM_FSTYPES
