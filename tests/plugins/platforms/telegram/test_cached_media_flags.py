@@ -6,7 +6,12 @@ from unittest.mock import AsyncMock
 import pytest
 
 from gateway.platforms.base import BasePlatformAdapter, CachedMedia
+from gateway.config import Platform
 from gateway.platforms.event import MessageEvent
+from gateway.session import SessionSource
+
+# This fork names a cached file's path only in a private chat (a group sees "[Replied-to document]").
+DM = SessionSource(platform=Platform.TELEGRAM, chat_id="1", chat_type="dm")
 from gateway.session_envelope import _media_clause
 from plugins.platforms.telegram.adapter import TelegramAdapter
 
@@ -18,7 +23,7 @@ async def test_replied_document_preserves_existing_attachment_flags(flags, tmp_p
     cached = CachedMedia(str(tmp_path / "reply.txt"), "text/plain", "document", "reply.txt")
     adapter._download_observed_media = AsyncMock(return_value=("ok", cached))
     original = str(tmp_path / "original.txt")
-    event = MessageEvent(text="read the reply", media_urls=[original],
+    event = MessageEvent(text="read the reply", source=DM, media_urls=[original],
                          media_types=["text/plain"], media_text_inlined=flags)
     await adapter._cache_replied_media(SimpleNamespace(reply_to_message=object()), event)
     assert _media_clause(event) is None

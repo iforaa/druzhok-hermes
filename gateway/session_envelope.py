@@ -268,6 +268,9 @@ def _snapshot_native(runner, event, provenance, fresh_roles=False, encoded_sourc
                 'route': runner.session_store._generate_session_key(event.source),
                 'event': deepcopy({name: getattr(event, name) for name in _EVENT_FIELDS}),
                 'timestamp': event.timestamp.isoformat()}
+    origin = event._native_media_origin
+    if isinstance(origin, tuple) and len(origin) == 2 and all(isinstance(part, str) for part in origin):
+        envelope['native_media_origin'] = list(origin)
     if event.source.platform.value == 'webhook':
         from gateway.platforms.webhook_delivery import route_digest, snapshot_destination
         adapter = runner._adapter_for_source(event.source)
@@ -349,6 +352,10 @@ def restore_native(payload, runner=None):
     if 'webhook_delivery' in envelope:
         # Only the validated target names the committed destination carries, never its extras.
         event.set_webhook_delivery_platforms((envelope.get('webhook_delivery') or {}).get('deliver'))
+    origin = envelope.get('native_media_origin')
+    if ('automation' not in envelope and isinstance(origin, list) and len(origin) == 2
+            and all(isinstance(part, str) for part in origin)):
+        event._native_media_origin = tuple(origin)
     if 'automation' in envelope:
         event.internal = True
         if envelope['automation'].get('heartbeat'):

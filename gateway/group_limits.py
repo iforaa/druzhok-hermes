@@ -33,7 +33,7 @@ _DM_CHAT_TYPES = frozenset({"dm", "private"})  # "private" is Telegram's own wor
 MEDIA_NOTE = "[The user attached media. Only its text, if it is shown here, is available in a group chat.]"
 GROUP_MEDIA_KINDS = frozenset({"image"})
 GROUP_IMAGE_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp", ".gif"})
-REFERENCE_REFUSAL = "в группе можно только нарисовать по описанию"
+REFERENCE_REFUSAL = "в группе можно перерисовать только фото из этого сообщения"
 GROUP_IMAGE_UNSEEN = "[A group member sent an image, but it could not be seen this time.]"
 _OUTBOX_TTL_SECONDS = 600.0
 _VALIDATED_TTL_SECONDS = 600.0
@@ -139,7 +139,7 @@ def _real(path: Any) -> str:
     return os.path.realpath(str(path))
 
 
-def turn_outbox(messages: list, start: Optional[int]) -> frozenset[str]:
+def turn_outbox(messages: Any, start: Optional[int]) -> frozenset[str]:
     """Real paths of the local images that successful ``image_generate`` calls made in ``messages[start:]``,
     the rows this run appended. No trusted start (``None``, or past the list) gives nothing."""
     if not isinstance(messages, list) or not isinstance(start, int) or not 0 <= start <= len(messages):
