@@ -142,21 +142,50 @@ def _real(path: Any) -> str:
 def turn_outbox(messages: list, start: Optional[int]) -> frozenset[str]:
     """Real paths of the local images that successful ``image_generate`` calls made in ``messages[start:]``,
     the rows this run appended. No trusted start (``None``, or past the list) gives nothing."""
-    from gateway.media_repair import tool_name_by_call_id
-
     if not isinstance(messages, list) or not isinstance(start, int) or not 0 <= start <= len(messages):
         return frozenset()
     rows = messages[start:]
-    names = tool_name_by_call_id(rows)
+    names = _called_names(rows)
     paths = set()
     for row in rows:
         if not isinstance(row, dict) or row.get("role") not in ("tool", "function"):
             continue
-        if names.get(str(row.get("tool_call_id") or row.get("call_id") or "")) != "image_generate":
+        if not _image_generate_result(row, names.get(str(row.get("tool_call_id") or row.get("call_id") or ""))):
             continue
         paths.update(_real(path) for path in _generated_paths(str(row.get("content") or ""))
                      if os.path.isabs(path) and os.path.isfile(path))
     return frozenset(paths)
+
+
+def _called_names(rows: list) -> dict[str, str]:
+    """Call id -> the name in the assistant's call frame, as written. Not ``media_repair.tool_name_by_call_id``:
+    since v1.0.0 that resolves a ``tool_call`` bridge frame to the tool its arguments name, and the model
+    writes those arguments."""
+    names: dict[str, str] = {}
+    for row in rows:
+        if not isinstance(row, dict) or row.get("role") != "assistant":
+            continue
+        for call in row.get("tool_calls") or []:
+            if not isinstance(call, dict):
+                continue
+            call_id = call.get("id") or call.get("call_id")
+            function = call.get("function") if isinstance(call.get("function"), dict) else {}
+            name = str(function.get("name") or call.get("name") or "")
+            if call_id and name:
+                names[str(call_id)] = name
+    return names
+
+
+def _image_generate_result(row: dict, called: Optional[str]) -> bool:
+    """Whether a tool row is ``image_generate``'s result. Called directly, the call frame names it. Under
+    tool search the model calls the ``tool_call`` bridge, which runs one local tool per call; the executor
+    records the tool it actually ran as the row's ``tool_name``, and only that is trusted, never the
+    bridge's arguments."""
+    from tools.tool_search_catalog import TOOL_CALL_NAME
+
+    if called == "image_generate":
+        return True
+    return called == TOOL_CALL_NAME and row.get("tool_name") == "image_generate"
 
 
 def _generated_paths(content: str) -> list[str]:
