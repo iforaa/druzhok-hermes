@@ -113,6 +113,7 @@ class TestInboundCacheUsesSniffer:
 
         class _FakeResponse:
             status_code = 200
+            headers: dict = {}  # no Content-Length: the incoming-file guard asks nothing
 
             def raise_for_status(self):
                 return None

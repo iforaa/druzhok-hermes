@@ -613,7 +613,7 @@ class TeamsAdapter(BasePlatformAdapter):
                             att_name or content_url)
                         return None
                     return cached.path, cached.media_type, "image"
-                path = await cache_image_from_url(content_url)
+                path = await cache_image_from_url(content_url, inbound=True)
                 return (path, content_type, "image") if path else None
             except Exception as e:
                 logger.warning("[teams] Failed to cache image attachment: %s", e)

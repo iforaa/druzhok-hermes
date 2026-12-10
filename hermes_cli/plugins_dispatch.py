@@ -52,6 +52,8 @@ _HOOK_TIMEOUT_BOUNDED_HOOKS: set[str] = {
     "post_compaction",
     # Observer after every gateway turn, on its profile's observer thread (gateway/platforms/base_processing_hooks.py).
     "on_turn_complete",
+    # Awaited before an inbound file downloads (gateway/platforms/base_storage_guard.py): never hold it long.
+    "pre_media_download",
 }
 # Hooks whose calls are told apart by another payload field: one session's commands are one
 # sequence, so a still-running callback skips that session's next command, not another session's.

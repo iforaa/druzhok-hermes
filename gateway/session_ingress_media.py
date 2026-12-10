@@ -341,6 +341,15 @@ def _open_regular(path):
 
 
 def capture_native_media(paths):
+    from gateway.platforms.base_storage_guard import release_captured_media
+    paths = list(paths)
+    try:
+        return _capture_native_media(paths)
+    finally:
+        release_captured_media(paths)  # the retained copy is written (or never will be): its room is used
+
+
+def _capture_native_media(paths):
     from gateway.platforms.base import get_inbound_media_max_bytes, validate_inbound_media_size
     references = []
     limit = max(0, get_inbound_media_max_bytes())

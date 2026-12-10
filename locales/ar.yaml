@@ -42,6 +42,7 @@ approval:
     second_one: "{count} ثانية"
     second_other: "{count} ثوانٍ"
 gateway:
+  storage_file_refused: "لا توجد مساحة كافية للملف: {free_mb} ميغابايت متاحة من {limit_mb}. احذف الملفات التي لا تحتاجها ثم أرسله مرة أخرى."
   approval_expired: "⚠️ انتهت صلاحية الموافقة (لم يعد الوكيل ينتظر). اطلب من الوكيل المحاولة مرة أخرى."
   draining: "⏳ جارٍ إنهاء {count} وكيل نشط قبل إعادة التشغيل..."
   goal_cleared: "✓ تم مسح الهدف."

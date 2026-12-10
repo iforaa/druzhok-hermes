@@ -11,7 +11,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Optional
 
-from gateway.platforms.base import cache_audio_from_bytes_async
+from gateway.platforms.base import MediaRefused, cache_audio_from_bytes_async
 from gateway.platforms.helpers import spoken_mention_clips, voice_mention_gate_enabled
 
 if TYPE_CHECKING:
@@ -33,16 +33,27 @@ async def admit_media(adapter: Any, msg: Any) -> Optional[list[str]]:
     allowed, _note = adapter._telegram_media_size_allowed(voice, "voice message")
     if not allowed:
         return None
-    from plugins.platforms.telegram.telegram_media_fetch import fetch_telegram_file
-    try:
-        _file, data = await fetch_telegram_file(voice, "user voice")
-        path = await cache_audio_from_bytes_async(data, ext=".ogg")
-    except Exception as exc:  # health: allow BLE001 -- a failed fetch leaves the note gated, as before
-        logger.warning("[%s] Could not fetch a group voice note for the spoken mention check: %s", adapter.name, exc)
-        return None
     from gateway.platforms.event import MessageType
-    source = adapter._build_message_event(msg, MessageType.VOICE).source
-    clips = await spoken_mention_clips([path], adapter._mention_patterns, adapter=adapter, source=source)
+    from plugins.platforms.telegram.telegram_inbound_media import room_for
+    from plugins.platforms.telegram.telegram_media_fetch import fetch_telegram_file
+    event = adapter._build_message_event(msg, MessageType.VOICE)
+    try:
+        # Fork: the host is asked for room before the download, as on every other inbound path; the
+        # room is kept for native capture only when the wake word admits the clip.
+        room = await room_for(adapter, event, getattr(voice, "file_size", None))
+    except MediaRefused:
+        logger.info("[%s] Group voice note %s refused: no storage room", adapter.name, getattr(msg, "message_id", None))
+        return None
+    async with room:
+        try:
+            _file, data = await fetch_telegram_file(voice, "user voice")
+            path = await cache_audio_from_bytes_async(data, ext=".ogg")
+        except Exception as exc:  # health: allow BLE001 -- a failed fetch leaves the note gated, as before
+            logger.warning("[%s] Could not fetch a group voice note for the spoken mention check: %s", adapter.name, exc)
+            return None
+        clips = await spoken_mention_clips([path], adapter._mention_patterns, adapter=adapter, source=event.source)
+        if clips:
+            room.hold(path)
     logger.info("[%s] Group voice note %s: spoken wake word %s", adapter.name, getattr(msg, "message_id", None),
                 "matched" if clips else "not found")
     return clips or None

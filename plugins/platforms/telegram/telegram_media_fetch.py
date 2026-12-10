@@ -109,7 +109,7 @@ async def cache_replied_media(adapter: Any, msg: Any, event: Any) -> None:
     # The typed text before any replied-to note: a chunk merged beside a voice-note reply keeps
     # only this, so another reply's attachment note never joins the clarify answer.
     event.__dict__.setdefault(TYPED_ATTR, (event.text or "").strip())
-    status, cached = await adapter._download_observed_media(reply_msg, "replied-to media")
+    status, cached = await adapter._download_observed_media(reply_msg, "replied-to media", event)
     if status == "ok":
         spoken = getattr(reply_msg, "voice", None) is not None and not getattr(
             getattr(reply_msg, "from_user", None), "is_bot", False)
