@@ -113,6 +113,7 @@ _TOOL_MODULES: tuple[str, ...] = (
     "tools.session_search_tool",
     "tools.set_theme_tool",
     "tools.setup_beat_tool",
+    "tools.site_tools",
     "tools.skill_manager_tool",
     "tools.skills_tool",
     "tools.terminal_tool",

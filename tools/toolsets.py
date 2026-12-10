@@ -62,6 +62,7 @@ tool_registry.core_tool_names = frozenset(_HERMES_CORE_TOOLS)
 
 # Webhook payloads are untrusted third-party content: no file/system execution.
 _HERMES_WEBHOOK_SAFE_TOOLS = ["web_search", "web_extract", "vision_analyze", "clarify"]
+_SITES_TOOLS = ["site_publish", "site_delete"]  # Druzhok: each is off until DRUZHOK_SITES_ENABLED=1 (tools/site_tools.py)
 
 
 def _ts(description, tools=(), includes=(), **extra):
@@ -183,6 +184,7 @@ TOOLSETS = {
     ),
     "discord": _ts("Discord read and participate tools (fetch messages, search members, create threads)", ["discord"]),
     "discord_admin": _ts("Discord server management (list channels/roles, pin messages, assign roles)", ["discord_admin"]),
+    "sites": _ts("Publish and unpublish the websites in the workspace's sites/ folder", _SITES_TOOLS),
 
     # Scenario-specific toolsets
     "debugging": _ts("Debugging and troubleshooting toolkit", ["terminal", "process_manage"], includes=["web", "file"]),
@@ -217,7 +219,7 @@ TOOLSETS = {
     # Mirrors hermes-cli; `hermes tools` platform config filters it down and
     # _get_platform_tools() drops _DEFAULT_OFF_TOOLSETS unless user-enabled.
     "hermes-cron": _bundle("Default cron toolset - same core tools as hermes-cli; gated by `hermes tools`"),
-    "hermes-telegram": _bundle("Telegram bot toolset - full access for personal use (terminal has safety checks)"),
+    "hermes-telegram": _bundle("Telegram bot toolset - full access for personal use (terminal has safety checks)", _SITES_TOOLS),
     "hermes-discord": _bundle(
         "Discord bot toolset - full access (terminal has safety checks via dangerous "
         "command approval)",
@@ -722,6 +724,8 @@ CONFIGURABLE_TOOLSETS = [
     ("discord",         "💬 Discord (read/participate)", "fetch messages, search members, create thread"),
     ("discord_admin",   "🛡️  Discord Server Admin",    "list channels/roles, pin, assign roles"),
     ("computer_use",     "🖱️  Computer Use (macOS/Windows/Linux)", "background desktop control via cua-driver"),
+    # Druzhok: listing it here is what keeps _recover_platform_native_toolsets from adding it to a saved list.
+    ("sites",            "🌍 Sites",                    "site_publish, site_delete"),
 ]
 
 
