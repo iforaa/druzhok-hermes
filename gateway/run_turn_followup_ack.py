@@ -51,10 +51,31 @@ def _followup_cancel_outcome(adapter) -> ProcessingOutcome:
 
 
 async def _run_followup_processing_hook(adapter, event: MessageEvent | None, hook_name: str, *args) -> None:
-    """Fire one lifecycle hook for a runner-drained follow-up; no-op per ``_followup_processing_hooks_apply``."""
+    """Fire one lifecycle hook for a runner-drained follow-up; no-op per ``_followup_processing_hooks_apply``,
+    except that a plugin-injected follow-up (no platform message to mark) still reports to the plugin
+    observer, so the plugin learns its turn ran."""
     if not _followup_processing_hooks_apply(adapter, event):
+        if adapter is not None and event is not None and (getattr(event, "metadata", None) or {}).get(
+                "hermes_plugin_injection"):
+            from gateway.platforms import base_processing_hooks
+            if hook_name == "on_processing_start":
+                base_processing_hooks.turn_started(event)
+            elif hook_name == "on_processing_complete":
+                base_processing_hooks.report_turn_complete(adapter, event, *args)
         return
     run_hook = getattr(adapter, "_run_processing_hook", None)
     if not callable(run_hook):
         return
     await run_hook(hook_name, event, *args)
+
+
+async def _complete_followup(adapter, event: MessageEvent | None, result) -> None:
+    """A drained follow-up whose run returned. The adapter's reaction keeps SUCCESS, as ever; the plugin
+    observer gets the run's own outcome, since a failed run returns a ``failed`` result rather than
+    raising (model resolution, ``run_turn_runner``), and a plugin must not take it for a turn that ran."""
+    from gateway.session_producer_lifecycle import _executed_outcome
+    outcome = _executed_outcome({"result": result if isinstance(result, dict) else {}})
+    if adapter is not None and event is not None and outcome is not ProcessingOutcome.SUCCESS:
+        from gateway.platforms import base_processing_hooks
+        base_processing_hooks.report_turn_complete(adapter, event, outcome)  # first report of the run wins
+    await _run_followup_processing_hook(adapter, event, "on_processing_complete", ProcessingOutcome.SUCCESS)

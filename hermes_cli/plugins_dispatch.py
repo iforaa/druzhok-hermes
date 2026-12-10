@@ -50,11 +50,14 @@ _HOOK_TIMEOUT_BOUNDED_HOOKS: set[str] = {
     "pre_command",
     # Fires inside the compression commit window (lease held): a hung plugin must not wedge the session.
     "post_compaction",
+    # Observer after every gateway turn, on its profile's observer thread (gateway/platforms/base_processing_hooks.py).
+    "on_turn_complete",
 }
 # Hooks whose calls are told apart by another payload field: one session's commands are one
 # sequence, so a still-running callback skips that session's next command, not another session's.
 _HOOK_CALL_IDENTITY_FIELDS: dict[str, tuple[str, ...]] = {
     "pre_command": ("session_key",), "post_compaction": ("session_id",), "on_session_open": ("session_id",),
+    "on_turn_complete": ("chat_id",),
 }
 
 # Policy hooks: timeout / still-running must fail closed (block the tool).

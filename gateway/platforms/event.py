@@ -109,6 +109,8 @@ class MessageEvent:
     _native_media_origin: Optional[tuple[str, str]] = field(default=None, repr=False, kw_only=True)
     # Fork: this turn's group photo references (gateway/group_image_refs.py), set at inbound.
     _group_photo_scope: Any = field(default=None, repr=False, kw_only=True)
+    # Fork: ``(plugin id, ref)`` of a plugin-injected admission; its run reports ``on_turn_complete``.
+    _injected_by: Optional[tuple[str, Optional[str]]] = field(default=None, repr=False, kw_only=True)
     # Per-attachment text-inlining contract; None = legacy "text/* already inlined into ``text``".
     media_text_inlined: list[Optional[bool]] = field(default_factory=list)
     reply_to_message_id: Optional[str] = None
