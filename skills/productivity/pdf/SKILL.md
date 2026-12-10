@@ -27,7 +27,8 @@ Create PDFs from structured specs, build and fill AcroForm forms (with layout li
 - Merge, split, rotate, extract page subsets, watermark, stamp text/images at coordinates, bookmark, or compress PDFs.
 - Export pages as PNGs for visual review or for OCR hand-off; set/clear document metadata; add/extract file attachments.
 - Fill or flatten AcroForm forms; encrypt or decrypt with passwords.
-- NOT for scanned/image-only PDFs (use `references/ocr-extraction.md`) and NOT for pixel-perfect HTML-to-PDF rendering (use a headless browser).
+- NOT for scanned/image-only PDFs (use `references/ocr-extraction.md`).
+- HTML to PDF (print the page's own HTML rather than redraw it with reportlab): `"$PY" -m weasyprint --allowed-protocols file,data page.html out.pdf` when `"$PY" -c 'import weasyprint'` works. WeasyPrint runs no JavaScript and is not a browser, so a page drawn by scripts (an SPA build), one that needs pixel-perfect browser layout, or any HTML when WeasyPrint is missing goes to a headless browser. Read the WeasyPrint pitfall first.
 
 ## Prerequisites
 
@@ -74,6 +75,7 @@ Create PDFs from structured specs, build and fill AcroForm forms (with layout li
   `hermes pm environment` one; Hermes owns both.
 - Page rasterization (`pdf_page_image.py`, overlay rendering) uses `pypdfium2`, which the documents environment already has (if your `python` lacks it, switch `PY` to that environment with the command above), or poppler's `pdftoppm` on PATH. Scripts fall back pypdfium2 → pdftoppm and report `{"rendered": false, "missing": [...]}` (exit 0) when neither exists.
 - Each helper script checks imports lazily and prints an install hint if a dependency is missing.
+- Optional, for HTML to PDF: `weasyprint` (Hermes' `docs-convert` extra, not in the documents environment above) plus the system pango, harfbuzz and fontconfig libraries and the fonts the page names.
 
 ## How to Run
 
@@ -147,6 +149,7 @@ python scripts/pdf_meta.py doc.pdf --list-attachments | --extract-attachments di
 - **Page indexing**: helper CLIs take 1-based pages; pypdf APIs are 0-based. The scripts convert — don't double-convert.
 - **Rotated stamp text extraction**: pdfplumber's line grouping scrambles rotated glyphs (a 45° "DRAFT" extracts as stray letters); verify rotated stamps with `pypdf`'s `extract_text()` or a rendered image instead.
 - **Radio groups**: reportlab needs ≥2 `radio()` widgets per group, fills need the slashed export value (`"/red"`), and flatten fidelity is worst for radios — see `references/forms.md`.
+- **WeasyPrint and local files**: `--allowed-protocols file,data` keeps it off the network, since a blocked network otherwise costs up to 10 s per remote URL. Remote stylesheets and Google Fonts are skipped and installed fonts are used, so copy a page's remote CSS next to it first. Root-relative links (`/assets/site.css`) resolve from the filesystem root: make them relative. `file:` has no folder limit, and `<img src="file:///…">` or `<link rel="attachment">` puts any readable file into the PDF, so print only HTML you wrote or the user's own site, never HTML received from elsewhere.
 - **Metadata scope**: `pdf_meta.py` writes the classic DocInfo dictionary only; embedded XMP metadata (if any) is left untouched and may show different values in some viewers.
 - **PDF/A is out of scope**: pypdf/reportlab cannot produce or validate conformant PDF/A. If archival conformance is required, run Ghostscript via the `terminal` tool (e.g. `gs -dPDFA=2 -dPDFACompatibilityPolicy=1 -sColorConversionStrategy=UseDeviceIndependentColor -sDEVICE=pdfwrite -o out.pdf in.pdf` with a suitable ICC profile) and validate with veraPDF — both are external installs, and the result still needs validation, not assumption.
 - Rotation must be a multiple of 90; encrypted inputs must be decrypted before any other operation.
