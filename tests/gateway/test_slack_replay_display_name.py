@@ -64,7 +64,7 @@ def _rows(authority):
 @pytest.mark.asyncio
 @pytest.mark.parametrize('change', ['identical', 'display-name', 'content'])
 async def test_slack_answered_root_restart_replay_preserves_identity(tmp_path, monkeypatch, change):
-    from gateway.session_ingress import ALREADY_ADMITTED_REPLY
+    from gateway.session_ingress import already_admitted_reply
     from persistence.authority.vocabulary import ADMITTED_REQUEST_CONFLICT
     from persistence.core.errors import AuthorityRefusal
 
@@ -113,7 +113,7 @@ async def test_slack_answered_root_restart_replay_preserves_identity(tmp_path, m
             assert outcomes == [before[0]['admission_id']], 'must reconcile, not merely suppress the error'
         else:
             assert outcomes == [('admission_conflict', ADMITTED_REQUEST_CONFLICT['field'])]
-            assert sent == [ALREADY_ADMITTED_REPLY], 'meaningful conflicts remain visible'
+            assert sent == [already_admitted_reply()], 'meaningful conflicts remain visible'
     finally:
         runner.session_store.close_all_db_handles()
         authority.persistence.close()
