@@ -24,6 +24,7 @@ from gateway.config import Platform
 from gateway.inbound_reply_context import reply_pointer
 from gateway.platforms.event import MessageEvent, MessageType, clean_attachment_filename
 from gateway.run_busy import approval_input_words
+from gateway.run_config_loaders import GatewayConfigLoadersMixin
 from gateway.run_inbound_media import record_vision_note, rehome_inbound_media
 from gateway.run_inbound_reaped import evict_if_reaped, evict_reaped_agent_off_loop, reaped_session_id
 from gateway.run_inbound_hooks import GatewayInboundHooksMixin
@@ -652,10 +653,11 @@ class GatewayInboundMixin(
         if _cmd_def_inner is None and (retired := retired_command_notice(_evt_cmd)):
             return True, retired  # renamed: answered mid-run, never queued as the next turn
         if _cmd_def_inner:
-            # /status and /context are intentionally pre-gate so users always see session state.
-            if _cmd_def_inner.name == "status":
-                return True, await self._handle_status_command(event)
-            if _cmd_def_inner.name == "context":
+            # /status and /context are intentionally pre-gate so users always see session state; with
+            # display.end_user_mode they show model/provider/token internals, so they pass the gate below.
+            if _cmd_def_inner.name in ("status", "context") and not GatewayConfigLoadersMixin._load_end_user_mode():
+                if _cmd_def_inner.name == "status":
+                    return True, await self._handle_status_command(event)
                 return True, await self._handle_context_command(event)
             # Slash access control mirrors the cold-path gate so non-admins can't bypass gating
             # just because an agent is busy. /help and /whoami are the always-allowed floor.
@@ -971,6 +973,8 @@ class GatewayInboundMixin(
         )
 
     async def _hm_cmd_start(self, event, source, _quick_key):
+        if GatewayConfigLoadersMixin._load_end_user_mode():
+            return True, t("gateway.start.greeting")
         logger.info("Ignoring /start platform ping for session %s", _quick_key)
         return True, ""
 

@@ -21,6 +21,7 @@ from agent.session_activity import format_iteration_progress
 from gateway.config import Platform
 from gateway.platforms.base import EphemeralReply
 from gateway.platforms.event import MessageEvent, MessageType
+from gateway.run_config_loaders import GatewayConfigLoadersMixin
 from gateway.session import SessionSource
 from gateway.session_identity import receiving_bridge_home
 from gateway.whatsapp_identity import canonical_whatsapp_identifier
@@ -1180,8 +1181,11 @@ class GatewayBusySessionMixin:
         return pause_command(event.get_command_args() or "")
 
     async def _busy_start_command(self, event: MessageEvent, quick_key: str, source):
-        # Telegram's /start is a platform ping (bot launch/deep-link), not a user command.
+        # Telegram's /start is a platform ping (bot launch/deep-link), not a user command; end users
+        # (display.end_user_mode) get a greeting instead of silence.
         await _busy_accepted()
+        if GatewayConfigLoadersMixin._load_end_user_mode():
+            return t("gateway.start.greeting")
         logger.info("Ignoring /start platform ping for active session %s", quick_key)
         return ""
 
