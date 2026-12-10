@@ -197,9 +197,10 @@ def record_delivery_result(
 
         notice_id = f"{execution_id}:delivery-failure"
         cleaned = redact_sensitive_text(str(delivery_error), force=True, redact_url_credentials=True)
-        content = delivery_failed_notice(
+        from cron.scheduler import _end_user_failure_text
+        content = _end_user_failure_text(job, delivery_failed_notice(
             job.get("name") or job["id"], job["id"], " ".join(cleaned.split())[:180],
-            uncertain=uncertain)
+            uncertain=uncertain))
         # The payload keeps the run's execution id (an Inbox failure lane files into that run's
         # session); the queue key is the notice's own.
         notice_job = dict(job, failure_deliver=lane, _failure_incident_id=incident_id)

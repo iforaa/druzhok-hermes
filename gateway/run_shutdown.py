@@ -1,3 +1,4 @@
+# health: allow FILE_LINES -- druzhok fork: small cron end_user_mode / in-process-cron hooks, kept in place so update-hermes can carry them
 """Stop/drain/restart, scale-to-zero and active-work accounting methods for GatewayRunner.
 
 Split out of ``gateway/run.py``; bound onto ``GatewayRunner`` via the MRO.
@@ -28,6 +29,7 @@ from gateway.restart import (
     effective_stop_drain_timeout, effective_stop_watchdog_delay, resolve_cron_drain_budget
 )
 from gateway.run_common import _UNSET
+from gateway.run_config_loaders import GatewayConfigLoadersMixin
 from gateway.run_runtime import interrupt_side_agents, managed_turn_count, stop_managed_turns
 from gateway.session_runtime_workers import uncounted_runtime_work_units, wedged_managed_turn_count
 from gateway.run_shutdown_home_notice import (
@@ -965,7 +967,10 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
                 logger.debug("Cron interrupt targets unresolved for %s: %s", job_id, e)
                 continue
             job_name = job.get("name") or job_id
-            msg = t("gateway.shutdown.cron_interrupted", job=job_name, action=action)
+            # Druzhok (display.end_user_mode): no "Hermes", no `hermes cron run`, no retry promise (a one-shot
+            # does not run again); the same short line as a failed run.
+            msg = (t("gateway.cron_failure_end_user", name=job_name) if GatewayConfigLoadersMixin._load_end_user_mode()
+                   else t("gateway.shutdown.cron_interrupted", job=job_name, action=action))
             for target in targets or ():
                 try:
                     platform = Platform(str(target.get("platform", "")).lower())
