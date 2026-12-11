@@ -1020,6 +1020,9 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # leaves disconnected sessions ``ended_at IS NULL`` forever — phantom "active" rows in /resume and
         # dashboards. See #65194.
         "startup_orphan_sweep": True,
+        # Fork: a supervised gateway mounts the dashboard API (FastAPI, ~25 MB heap) right after READY.
+        # false leaves it to its first request (a gated or Webapp listener still mounts it at start).
+        "warm_on_start": True,
         # OAuth gate (engaged when --host is set and --insecure is not), read by the Nous Portal
         # plugin. Env HERMES_DASHBOARD_OAUTH_CLIENT_ID / HERMES_DASHBOARD_PORTAL_URL win when
         # non-empty. Empty client_id = no provider; empty portal_url = production.

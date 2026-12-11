@@ -3016,31 +3016,29 @@ def _register_plugin_cli_commands(subparsers) -> None:
         logging.getLogger(__name__).debug("Plugin CLI discovery failed: %s", _exc)
 
 
-def _build_cli_parser():
-    """Build the full ``hermes`` argparse tree -> ``(parser, subparsers)``.
-
-    Registration ORDER is the ``hermes --help`` order; keep it stable. Groups
-    live in ``hermes_cli/subcommands/<group>.py`` with handlers injected so
-    those modules never import main.
+def _build_cli_parser(gateway_only: bool = False):
+    """Build the ``hermes`` argparse tree -> ``(parser, subparsers)``; *gateway_only*: just the gateway group.
+    Registration ORDER is the ``hermes --help`` order; keep it stable. Groups live in
+    ``hermes_cli/subcommands/<group>.py`` with handlers injected so those modules never import main.
     """
     from hermes_cli._parser import build_top_level_parser
 
     parser, subparsers, chat_parser = build_top_level_parser()
     chat_parser.set_defaults(func=cmd_chat)
-
-    build_model_parser(subparsers, cmd_model=cmd_model)
-    build_moa_parser(subparsers)
-    build_fallback_parser(subparsers)
-    build_worktree_parser(subparsers)
-    build_browser_parser(subparsers)
-    build_secrets_parser(subparsers)
-    # OUTBOUND egress firewall; ``hermes proxy`` (gateway group) is the INBOUND one.
-    build_egress_parser(subparsers)
-    build_migrate_parser(subparsers)
-    build_codex_runtime_parser(subparsers)
-    build_gateway_parser(
-        subparsers, cmd_gateway=cmd_gateway, cmd_proxy=cmd_proxy, cmd_gateway_enroll=cmd_gateway_enroll
-    )
+    if not gateway_only:
+        build_model_parser(subparsers, cmd_model=cmd_model)
+        build_moa_parser(subparsers)
+        build_fallback_parser(subparsers)
+        build_worktree_parser(subparsers)
+        build_browser_parser(subparsers)
+        build_secrets_parser(subparsers)
+        # OUTBOUND egress firewall; ``hermes proxy`` (gateway group) is the INBOUND one.
+        build_egress_parser(subparsers)
+        build_migrate_parser(subparsers)
+        build_codex_runtime_parser(subparsers)
+    build_gateway_parser(subparsers, cmd_gateway=cmd_gateway, cmd_proxy=cmd_proxy, cmd_gateway_enroll=cmd_gateway_enroll)
+    if gateway_only:
+        return parser, subparsers
 
     # LSP is optional — a registration failure must not break the CLI.
     try:
@@ -3241,7 +3239,9 @@ def main():
     if _try_fast_chat_launch():
         return
 
-    parser, subparsers = _build_cli_parser()
+    from hermes_cli._parser import gateway_only_argv
+    # Fork: `hermes gateway …` builds its own group only (kanban, portal, agent.lsp stay unimported).
+    parser, subparsers = _build_cli_parser(gateway_only=gateway_only_argv(sys.argv[1:]))
 
     # NixOS container mode routes ALL invocations into the managed container.
     # MUST run before parse_args() so --help, unrecognised flags and every

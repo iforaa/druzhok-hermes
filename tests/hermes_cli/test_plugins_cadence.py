@@ -148,3 +148,24 @@ def test_marker_write_skips_a_deleted_or_renamed_profile_home(tmp_path, monkeypa
         cad._markers_dir()
     cad.record_check_results([], {})  # its writer catches OSError: the write is skipped, not raised
     assert not home.exists()
+
+
+def test_gateway_tick_disabled_imports_nothing(monkeypatch):
+    """At ``plugins.auto_update_check_hours: 0`` the gateway tick returns before importing the plugin
+    commands (~5 MB of heap a long-running gateway would keep) and writes no marker."""
+    import sys
+
+    from hermes_constants import get_hermes_home
+
+    home = get_hermes_home()
+    (home / "config.yaml").write_text("plugins:\n  auto_update_check_hours: 0\n", encoding="utf-8")
+    heavy = ("hermes_cli.plugins_cmd", "hermes_cli.plugins_updates", "hermes_cli.plugins_auto_update")
+    import hermes_cli
+
+    for name in heavy:  # the package attribute too: `from hermes_cli import x` would reuse it
+        monkeypatch.delitem(sys.modules, name, raising=False)
+        monkeypatch.delattr(hermes_cli, name.rpartition(".")[2], raising=False)
+
+    assert cad.maybe_run_gateway_check() is None
+    assert [name for name in heavy if name in sys.modules] == []
+    assert not (home / "plugin-update-checks").exists()
