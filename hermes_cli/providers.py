@@ -263,9 +263,16 @@ def is_actual_route(provider: str = "", base_url: str = "") -> bool:
 
 def _models_dev_info(canonical: str, allow_network: bool = True):
     """models.dev entry or None. Single-arg call on the default path: test sites monkeypatch
-    ``get_provider_info`` with single-arg lambdas."""
+    ``get_provider_info`` with single-arg lambdas.
+
+    ``custom`` / ``custom:<name>`` with no ``catalog_provider`` alias and no profile ``models_dev_id`` is
+    never in models.dev, so the answer is None without loading the catalog: a gateway on a custom
+    endpoint would otherwise keep the whole parsed registry (~17 MB) for one ``is_aggregator`` lookup."""
     try:
-        from agent.models_dev import get_provider_info as _mdev_provider
+        from agent.models_dev import _configured_catalog_provider, get_provider_info as _mdev_provider, models_dev_id_for
+        if (canonical == "custom" or canonical.startswith("custom:")) and models_dev_id_for(canonical) is None \
+                and _configured_catalog_provider(canonical) is None:
+            return None
         return _mdev_provider(canonical) if allow_network else _mdev_provider(canonical, allow_network=False)
     except Exception:
         return None
