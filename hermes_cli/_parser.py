@@ -81,6 +81,17 @@ def command_argv(argv: list[str]) -> list[str]:
     return []
 
 
+def gateway_only_argv(argv: list[str]) -> bool:
+    """True when ``argv`` runs ``hermes gateway …`` with no top-level ``-h``/``--help`` before it.
+
+    Fork: ``main.main`` then has ``_build_cli_parser`` register only the gateway group. The other groups import
+    kanban, portal, agent.lsp, … that a long-running gateway would keep for nothing."""
+    command = command_argv(argv)
+    if not command or command[0] != "gateway":
+        return False
+    return not {"-h", "--help"} & set(argv[: len(argv) - len(command)])
+
+
 def _inherited_flag(parser, *args, **kwargs):
     """``parser.add_argument`` + tag the Action ``inherit_on_relaunch`` for ``hermes_cli.relaunch``."""
     action = parser.add_argument(*args, **kwargs)

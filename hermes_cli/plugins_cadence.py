@@ -312,6 +312,9 @@ def maybe_run_gateway_check(
     by ``plugins.auto_update_check_hours`` (0 disables); a network error
     costs one warning and a stamped marker — never an apply.
     """
+    # Fork: disabled is decided before the imports below, which cost ~5 MB of heap a gateway keeps.
+    if check_interval_hours() <= 0:
+        return None
     if plugins_dir is None:
         from hermes_cli import plugins_cmd
 

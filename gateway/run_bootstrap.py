@@ -899,6 +899,24 @@ def _start_gateway_early_environment_probe() -> None:
         logger.debug("early environment probe did not start", exc_info=True)
 
 
+def _warm_gateway_dashboard_unless_disabled(runner) -> None:
+    """Mount the dashboard after READY unless ``dashboard.warm_on_start`` is literally ``false``.
+
+    Fork: read from the raw config.yaml, as the probe above does: ``_start_gateway_runtime``'s
+    ``config`` is usually None and ``GatewayConfig`` has no dashboard section. Off, the dashboard
+    still mounts on its first request (``GatewayDashboardMount.ensure``)."""
+    try:
+        from hermes_cli.config import cfg_get, load_config_readonly
+        warm = cfg_get(load_config_readonly(), "dashboard", "warm_on_start", default=True)
+    except Exception:
+        logger.debug("dashboard.warm_on_start unreadable; warming the dashboard", exc_info=True)
+        warm = True
+    if warm is False:
+        return
+    from gateway.run_api import warm_gateway_dashboard
+    warm_gateway_dashboard(runner)
+
+
 def _start_gateway_own_process_env() -> None:
     """Settle process-wide env owned by the gateway before config, listener, or dashboard load.
 
@@ -1104,8 +1122,7 @@ async def _start_gateway_runtime(config: Optional[GatewayConfig] = None, replace
                 # A supervised/explicit gateway serves Desktop and the dashboard SPA, which call the
                 # dashboard routes right away: mount them now, after READY. A client's own idle-exit
                 # gateway (chat -q, TUI) only uses the native WebSocket; it mounts on first request.
-                from gateway.run_api import warm_gateway_dashboard
-                warm_gateway_dashboard(runner)
+                _warm_gateway_dashboard_unless_disabled(runner)
             await wait_gateway_runtime(runner)
         finally:
             try:
