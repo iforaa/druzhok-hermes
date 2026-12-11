@@ -22,9 +22,10 @@ import logging
 import re
 import threading
 import time
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterator, List, Optional
 
 import hermes_yaml as yaml
 from datetime import UTC
@@ -288,13 +289,33 @@ _YAML_CACHE_MAX = 8192
 # the platform reconcile, each served profile's recovery). Without the lock each one missed the cache for
 # every file the others were still parsing, so a boot parsed the ~2,700 files once per thread.
 _YAML_CACHE_LOCK = threading.Lock()
+# Catalog passes open now (under the lock). The parsed catalog is ~14 MB a gateway would otherwise hold for
+# its whole life after the start reads; the last pass to close drops it. Overlapping passes share it: one
+# clear after the first would leave the others parsing every file again.
+_open_passes = 0
+
+
+@contextmanager
+def catalog_pass() -> Iterator[None]:
+    """A run of catalog reads that shares one parse of each file. When the last open pass ends the parsed
+    files are dropped. Reads outside any pass keep the per-process cache, as before."""
+    global _open_passes
+    with _YAML_CACHE_LOCK:
+        _open_passes += 1
+    try:
+        yield
+    finally:
+        with _YAML_CACHE_LOCK:
+            _open_passes -= 1
+            if _open_passes == 0:
+                _YAML_CACHE.clear()
 
 
 def _read_yaml(path: Path) -> Any:
     """Parsed *path* (``{}`` when empty, ``None`` + warning when unreadable). An unchanged file (same
-    ``utils.file_cache_version``) is parsed once per process, however many threads read it at once: every
-    install of a default-plugins pass reads the whole in-tree catalog, thousands of files, again; the caller
-    gets its own copy."""
+    ``utils.file_cache_version``) is parsed once, however many threads read it at once, until the last open
+    :func:`catalog_pass` ends (that drops every parsed file): every install of a default-plugins pass reads the
+    whole in-tree catalog, thousands of files, again; the caller gets its own copy."""
     from utils import file_cache_version
     with _YAML_CACHE_LOCK:
         try:

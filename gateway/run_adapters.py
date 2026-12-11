@@ -1021,25 +1021,29 @@ class GatewayAdapterLifecycleMixin(GatewaySecondaryReconnectMixin):
         transient_failed: set[str], profile_serve_signature, config_error_cls,
     ) -> int:
         """Prepare all secondary profiles sequentially, then connect staged adapters in conflict-free waves."""
+        from hermes_cli.plugin_catalog import catalog_pass
         batch = _SecondaryConnectBatch()
         try:
-            for profile_name, profile_home in profile_homes:
-                if profile_name == active:
-                    continue  # handled by the primary startup loop
-                self._renew_systemd_boot_during_prep(batch)
-                # Preserve changes made while the initial connection is awaiting I/O. The digest
-                # reads config.yaml/.env, so it runs off the loop like the watcher's.
-                scan_signature = await asyncio.to_thread(profile_serve_signature, profile_home)
-                try:
-                    await self._prepare_one_profile_adapters(profile_name, profile_home, claimed, batch)
-                except config_error_cls:
-                    raise
-                except Exception as e:
-                    logger.error("Failed to start adapters for profile '%s': %s", profile_name, e, exc_info=True)
-                    # Not acknowledged: the reconcile watcher retries a transiently-failed profile.
-                    transient_failed.add(profile_name)
-                else:
-                    self._served_profile_signatures[profile_name] = scan_signature
+            # One catalog pass over every profile's recovery: they run one after another, and each
+            # alone would parse the whole plugin catalog again.
+            with catalog_pass():
+                for profile_name, profile_home in profile_homes:
+                    if profile_name == active:
+                        continue  # handled by the primary startup loop
+                    self._renew_systemd_boot_during_prep(batch)
+                    # Preserve changes made while the initial connection is awaiting I/O. The digest
+                    # reads config.yaml/.env, so it runs off the loop like the watcher's.
+                    scan_signature = await asyncio.to_thread(profile_serve_signature, profile_home)
+                    try:
+                        await self._prepare_one_profile_adapters(profile_name, profile_home, claimed, batch)
+                    except config_error_cls:
+                        raise
+                    except Exception as e:
+                        logger.error("Failed to start adapters for profile '%s': %s", profile_name, e, exc_info=True)
+                        # Not acknowledged: the reconcile watcher retries a transiently-failed profile.
+                        transient_failed.add(profile_name)
+                    else:
+                        self._served_profile_signatures[profile_name] = scan_signature
         except BaseException:
             batch.rollback(self._release_secondary_claims)
             raise
