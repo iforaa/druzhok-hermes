@@ -1,6 +1,6 @@
-"""Druzhok fork: ``active_agents`` in gateway_state.json follows live work, cron included.
+"""Fork patch: ``active_agents`` in gateway_state.json follows live work, cron included.
 
-A host lifecycle (druzhok) reads ``active_agents`` to decide that a bot may sleep or give up a
+A host lifecycle reads ``active_agents`` to decide that a bot may sleep or give up a
 queue slot. Before this fix the count was written only at chat-turn boundaries, a write made while
 a cron job ran kept the job in the count after it ended, and the heartbeat re-stamped
 ``updated_at`` without touching it: the bot stayed "busy" for hours.

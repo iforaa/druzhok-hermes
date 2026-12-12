@@ -515,7 +515,7 @@ def _start_gateway_start_cron_and_housekeeping(runner):
         threading.Thread(target=disarm_external_schedules, args=(configured, cron_profile_homes),
                          daemon=True, name="cron-disarm-external").start()
 
-    # Druzhok fork: cron jobs starting and ending republish ``active_agents`` at once (the heartbeat
+    # Fork patch: cron jobs starting and ending republish ``active_agents`` at once (the heartbeat
     # below is the once-a-minute backstop). Cleared in shutdown after the cron thread has exited.
     publish = getattr(runner, "_publish_work_count", None)
     if callable(publish):
@@ -607,7 +607,7 @@ async def _start_gateway_shutdown_tail(
         logger.warning("Cron ticker did not exit within %.0fs of shutdown — an in-flight "
                        "delivery may have been dropped.", _CRON_SHUTDOWN_DRAIN_TIMEOUT)
     await _await_thread_exit(housekeeping_thread, timeout=_HOUSEKEEPING_SHUTDOWN_DRAIN_TIMEOUT)
-    # Druzhok fork: the cron hook names this runner; drop it once cron has stopped.
+    # Fork patch: the cron hook names this runner; drop it once cron has stopped.
     def _clear_running_jobs_changed_hook() -> None:
         from cron.scheduler import set_running_jobs_changed_hook
         set_running_jobs_changed_hook(None)

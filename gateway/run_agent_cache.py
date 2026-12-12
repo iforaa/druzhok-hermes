@@ -308,7 +308,7 @@ class GatewayAgentCacheMixin:
     def _publish_work_count(self) -> None:
         """Write the live work count to ``gateway_state.json``: counted and queued as one step.
 
-        Druzhok fork. Called at turn boundaries (via ``_persist_active_agents``), by the housekeeping
+        Fork patch. Called at turn boundaries (via ``_persist_active_agents``), by the housekeeping
         heartbeat every tick, and by cron when a job starts or ends (``set_running_jobs_changed_hook``),
         so the file never keeps a finished cron job in its count. The count is taken INSIDE the status
         lock (an RLock that ``publish_runtime_status`` re-enters): otherwise a heartbeat could count 0,

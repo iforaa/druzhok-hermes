@@ -4251,7 +4251,7 @@ def _start_gateway_housekeeping(
         # ``hermes gateway status`` / ``/api/status`` warn when it ages past 2x ``interval`` with the
         # PID alive — the thread (or a chore blocked on the loop) wedged (#113372). Runs first so a
         # wedged chore stops the NEXT stamp instead of a slow one delaying this tick's.
-        # Druzhok fork: with a runner the stamp also carries the live work count. A bare stamp kept
+        # Fork patch: with a runner the stamp also carries the live work count. A bare stamp kept
         # whatever count the last turn-boundary write left, so a write made while a cron job ran
         # kept the job in ``active_agents`` for hours after it ended (the host never let the bot sleep).
         (1, "Runtime heartbeat", _runtime_heartbeat(runner))]
