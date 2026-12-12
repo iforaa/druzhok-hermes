@@ -302,9 +302,25 @@ class GatewayAgentCacheMixin:
         Passes ONLY ``active_agents`` so the read-merge-write keeps lifecycle state (gateway_state=None
         would clobber it). Best-effort: a failed write must never disrupt a turn. The running-turn
         set also feeds the day's peak of chats running at once (in memory, see shared_metrics_busy)."""
-        from gateway.run import _write_runtime_status_quiet
-        _write_runtime_status_quiet(active_agents=self._active_work_count())
+        self._publish_work_count()
         observe_running_chats(key for key, _ in self._running_agent_items())
+
+    def _publish_work_count(self) -> None:
+        """Write the live work count to ``gateway_state.json``: counted and queued as one step.
+
+        Druzhok fork. Called at turn boundaries (via ``_persist_active_agents``), by the housekeeping
+        heartbeat every tick, and by cron when a job starts or ends (``set_running_jobs_changed_hook``),
+        so the file never keeps a finished cron job in its count. The count is taken INSIDE the status
+        lock (an RLock that ``publish_runtime_status`` re-enters): otherwise a heartbeat could count 0,
+        lose the race to a cron-start write of 1, and then overwrite it with its stale 0. Terms are read
+        fail-awake (``_active_work_count_fail_awake``). Lock order: status lock, then whatever the
+        terms take (cron's ``_running_lock``, fire admissions), so never call this holding those.
+        No ``observe_running_chats`` here: that per-chat metric belongs to the turn paths and would
+        file chats under the calling thread's profile."""
+        from gateway.run import _write_runtime_status_quiet
+        from gateway.status import _runtime_status_state_lock
+        with _runtime_status_state_lock:
+            _write_runtime_status_quiet(active_agents=self._active_work_count_fail_awake())
 
     def _release_running_agent_state(
         self, session_key: str, *, run_generation: Optional[int] = None

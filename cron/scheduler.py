@@ -616,6 +616,31 @@ _running_worker_pids: dict[tuple, int] = {}
 _scope_isolated_job_ids: set = set()
 _running_lock = threading.Lock()
 
+# Druzhok fork: called with no arguments after ``get_running_job_ids()`` may have changed (a job
+# registered, released, force-released, or a fire owner added/removed). The gateway installs its
+# work-count publisher here so ``gateway_state.json``'s ``active_agents`` shows a cron job from its
+# first second and drops when it ends; without it a count written mid-job outlived the job and the
+# host never let the bot sleep. Always called AFTER ``_running_lock`` is released: the publisher
+# re-reads ``get_running_job_ids()`` (a plain Lock) under the status lock. None outside a gateway.
+_running_jobs_changed_hook: Optional[Callable[[], None]] = None
+
+
+def set_running_jobs_changed_hook(fn: Optional[Callable[[], None]]) -> None:
+    """Install (or clear, with None) the callback run after the running-job set changes."""
+    global _running_jobs_changed_hook
+    _running_jobs_changed_hook = fn
+
+
+def _notify_running_jobs_changed() -> None:
+    """Run the installed hook; a failure is logged at debug and never reaches the job."""
+    hook = _running_jobs_changed_hook
+    if hook is None:
+        return
+    try:
+        hook()
+    except Exception:
+        logger.debug("running-jobs-changed hook failed", exc_info=True)
+
 # Per in-flight id: time.time() claim instant + the future owning its release (``_FUTURE_PENDING``
 # until pool.submit returns). Past-allowance with no live future = leak; the sweep force-releases.
 _running_since: dict = {}
@@ -811,7 +836,8 @@ def try_register_running_job(job_id: str, *, owner=None, future=_FUTURE_PENDING)
         _running_since[key] = time.time()
         _running_futures[key] = future
         _running_registration_owners[key] = owner
-        return True
+    _notify_running_jobs_changed()  # outside _running_lock (see the hook's comment)
+    return True
 
 
 def release_running_job(
@@ -829,12 +855,15 @@ def release_running_job(
         if owner is not None and _running_registration_owners.get(key) is not owner:
             return
         _running_registration_owners.pop(key, None)
+        removed = key in _running_job_ids
         _running_job_ids.discard(key)
         _running_since.pop(key, None)
         _running_allowance_s.pop(key, None)
         _running_futures.pop(key, None)
         _running_worker_pids.pop(key, None)
         _scope_isolated_job_ids.discard(key)
+    if removed:
+        _notify_running_jobs_changed()  # outside _running_lock
 
 
 def _inflight_min_allowance_minutes() -> float:
@@ -1086,6 +1115,8 @@ def sweep_stale_inflight(due_jobs: Optional[list] = None) -> list:
             _forced_release_count += 1
             stale.append((job_id, age, allowance, fut, reason))
 
+    if stale:
+        _notify_running_jobs_changed()  # outside _running_lock
     for job_id, age, allowance, fut, _reason in stale:
         _record_stale_release(by_id.get(job_id) or {}, job_id, age, allowance, fut, _reason)
     return [s[0] for s in stale]
@@ -2739,6 +2770,7 @@ def run_one_job(
     with _running_lock:
         _running_fire_owners.setdefault(_fire_key, {})[execution_token] = (
             fire_owner or None, profile_home)
+    _notify_running_jobs_changed()  # outside _running_lock
     try:
         with self_removal_delivery_scope(job["id"]):
             return _run_with_fire_claim_heartbeat(
@@ -2759,6 +2791,7 @@ def run_one_job(
                 executions.pop(execution_token, None)
                 if not executions:
                     _running_fire_owners.pop(_fire_key, None)
+        _notify_running_jobs_changed()  # outside _running_lock
 
 
 _OWNERSHIP_LOST_INTERRUPTED = "Interrupted by shutdown before terminal completion."

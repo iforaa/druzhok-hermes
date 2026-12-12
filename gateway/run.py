@@ -4226,6 +4226,13 @@ def _drain_restart_safe_cron_deliveries(adapters, loop, runner=None) -> None:
             cron_scheduler.drain_delivery_queue(profile_adapters, loop)
 
 
+def _runtime_heartbeat(runner) -> Callable[[], None]:
+    """The housekeeping heartbeat chore: a fail-awake work-count publish when a runner is known (it
+    stamps ``updated_at`` like every write), else the bare ``updated_at`` stamp."""
+    publish = getattr(runner, "_publish_work_count", None) if runner is not None else None
+    return publish if callable(publish) else _write_runtime_status_quiet
+
+
 def _start_gateway_housekeeping(
     stop_event: threading.Event, adapters=None, loop=None, interval: int = 60, cron_provider=None, runner=None,
     cron_thread=None,
@@ -4244,7 +4251,10 @@ def _start_gateway_housekeeping(
         # ``hermes gateway status`` / ``/api/status`` warn when it ages past 2x ``interval`` with the
         # PID alive — the thread (or a chore blocked on the loop) wedged (#113372). Runs first so a
         # wedged chore stops the NEXT stamp instead of a slow one delaying this tick's.
-        (1, "Runtime heartbeat", _write_runtime_status_quiet)]
+        # Druzhok fork: with a runner the stamp also carries the live work count. A bare stamp kept
+        # whatever count the last turn-boundary write left, so a write made while a cron job ran
+        # kept the job in ``active_agents`` for hours after it ended (the host never let the bot sleep).
+        (1, "Runtime heartbeat", _runtime_heartbeat(runner))]
     if adapters is not None or runner is not None:
         # Restart-safe cron workers run outside the gateway cgroup and queue their final send for
         # whichever gateway is live; drained here (not the scheduler tick) so external providers get it too.

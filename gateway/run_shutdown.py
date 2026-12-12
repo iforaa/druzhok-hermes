@@ -219,6 +219,37 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
             + _active_async_delegation_count()
         )
 
+    def _active_work_count_fail_awake(self) -> int:
+        """``_active_work_count``'s six terms, each read fail-AWAKE, for ``gateway_state.json``.
+
+        Druzhok fork: a host lifecycle reads ``active_agents`` to decide that a bot may sleep or give
+        up a queue slot, so a guessed 0 stops a gateway mid-job. ``_active_work_count`` is the drain's
+        count and swallows cron/API/delegation read errors to 0 (fine for a drain); here a term that
+        raises counts as 1 for this write, like ``_scale_to_zero_is_idle``'s ``_read_or_awake``. Cron
+        is read through ``_running_cron_job_count`` (registry + control-socket fire admissions).
+        Chat and managed-turn terms iterate loop-owned dicts and may raise when called off the loop.
+        """
+        def _read(label: str, fn: Callable[[], Any]) -> int:
+            try:
+                return max(0, int(fn()))
+            except Exception:
+                logger.debug("work count: %s unreadable; counting it as busy", label, exc_info=True)
+                return 1
+
+        def _async_delegations() -> int:
+            from agent.subagents.background import active_count
+            return active_count()
+
+        return (
+            # Lambdas: a missing attribute on a partial runner raises inside ``_read`` too.
+            _read("chat turns", lambda: self._running_agent_count())
+            + _read("managed turns", lambda: managed_turn_count(self))
+            + _read("cron work", lambda: self._running_cron_job_count())
+            + _read("api runs", lambda: self._api_server_hook("active_agent_work_count"))
+            + _read("deferred workers", lambda: self._active_deferred_agent_worker_count())
+            + _read("async delegations", _async_delegations)
+        )
+
     @staticmethod
     def _running_cron_job_count() -> int:
         # The FULL work aggregate, not _running_agent_count(): cron jobs run on the scheduler's own thread
