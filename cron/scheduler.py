@@ -616,7 +616,7 @@ _running_worker_pids: dict[tuple, int] = {}
 _scope_isolated_job_ids: set = set()
 _running_lock = threading.Lock()
 
-# Druzhok fork: called with no arguments after ``get_running_job_ids()`` may have changed (a job
+# Fork patch: called with no arguments after ``get_running_job_ids()`` may have changed (a job
 # registered, released, force-released, or a fire owner added/removed). The gateway installs its
 # work-count publisher here so ``gateway_state.json``'s ``active_agents`` shows a cron job from its
 # first second and drops when it ends; without it a count written mid-job outlived the job and the

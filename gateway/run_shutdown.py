@@ -222,7 +222,7 @@ class GatewayShutdownMixin(GatewaySessionEndMixin, GatewayHomeShutdownNoticeMixi
     def _active_work_count_fail_awake(self) -> int:
         """``_active_work_count``'s six terms, each read fail-AWAKE, for ``gateway_state.json``.
 
-        Druzhok fork: a host lifecycle reads ``active_agents`` to decide that a bot may sleep or give
+        Fork patch: a host lifecycle reads ``active_agents`` to decide that a bot may sleep or give
         up a queue slot, so a guessed 0 stops a gateway mid-job. ``_active_work_count`` is the drain's
         count and swallows cron/API/delegation read errors to 0 (fine for a drain); here a term that
         raises counts as 1 for this write, like ``_scale_to_zero_is_idle``'s ``_read_or_awake``. Cron
