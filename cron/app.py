@@ -1,6 +1,6 @@
 """Opt-in app reminder delivery through the tenant's host hook."""
 
-from datetime import datetime, timezone, UTC
+from datetime import UTC, datetime
 
 from gateway.platforms._shared import get_scoped_secret
 
@@ -13,11 +13,17 @@ def origin(chat_id: str) -> dict[str, str]:
     from persistence_assembly import open_persistence, profile_scope
 
     with open_persistence(profile_scope()) as store:
-        root = store.lineage.resume_lineage_ids(chat_id)[0]
+        # A display resume returns at most 100 segments. Continue from each
+        # verified ancestor without crossing a fork, reset or delegate edge.
+        root = chat_id
+        seen = set()
+        while root not in seen:
+            seen.add(root)
+            root = store.lineage.resume_lineage_ids(root)[0]
     return {"platform": "app", "chat_id": str(root)}
 
 
-def deliver(job: dict, chat_id: str | None, text: str) -> str | None:
+def deliver(job_id: str, job_name: str, chat_id: str | None, text: str) -> str | None:
     import httpx
 
     url = get_scoped_secret("DRUZHOK_APP_DELIVERY_URL", "").strip()
@@ -27,8 +33,8 @@ def deliver(job: dict, chat_id: str | None, text: str) -> str | None:
     if not text:
         return "app delivery requires non-empty text"
     payload = {
-        "job_id": job["id"],
-        "job_name": job.get("name") or job["id"],
+        "job_id": job_id,
+        "job_name": job_name,
         "text": text,
         "session_id": chat_id or None,
         "at": datetime.now(UTC).isoformat(),

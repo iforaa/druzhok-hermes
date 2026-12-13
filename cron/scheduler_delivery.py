@@ -426,7 +426,7 @@ def _plugin_cron_env_var(platform_name: str) -> str:
 
 
 def _is_known_delivery_platform(platform_name: str) -> bool:
-    """Valid cron delivery platform: built-in, a plugin with a ``cron_deliver_env_var`` (read via the primary's
+    """Valid cron delivery platform: enabled app hook, built-in, a plugin with a ``cron_deliver_env_var`` (read via the primary's
     registration for a moved platform), or a registered plugin platform (its home target then comes from
     config.yaml only)."""
     name = platform_name.lower()
@@ -699,7 +699,7 @@ def _resolve_single_delivery_target(
     if platform.lower() == "app" and _app.enabled():
         if not destination and origin and origin["platform"] == "app":
             destination = origin["chat_id"]
-        return {"platform": "app", "chat_id": destination or None, "thread_id": None}
+        return {"platform": "app", "chat_id": destination, "thread_id": None}
 
     if ":" in deliver_value:
         platform_name, rest = deliver_value.split(":", 1)
@@ -1959,7 +1959,7 @@ def _deliver_result(
             reached += not store_error
             continue
         if target["platform"] == "app" and _app.enabled():
-            app_error = _app.deliver(job, target["chat_id"], mirror_text)
+            app_error = _app.deliver(job["id"], _cron_display_name(job), target["chat_id"], mirror_text)
             if app_error:
                 delivery_errors.append(app_error)
             else:

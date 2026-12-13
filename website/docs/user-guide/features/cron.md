@@ -1069,7 +1069,8 @@ In this fork, set `DRUZHOK_APP_DELIVERY=1` and point `DRUZHOK_APP_DELIVERY_URL`
 at the trusted host's `/hooks/app-delivery` endpoint. The hook receives the bot's
 `OPENAI_API_KEY` as a bearer token. Only HTTP 2xx counts as delivery.
 
-New API server jobs capture the compression root as their app chat ID.
+Jobs created by the agent during an API conversation capture the compression
+root as their app chat ID. Direct REST job creation has no conversation context.
 Use `origin` for that chat or `app:<root-id>` for a specific app chat.
 A bare `app` without an app origin sends a null session ID for the host to route.
 Jobs with no origin keep the usual home-channel order for `deliver: origin`.
@@ -1077,7 +1078,8 @@ Jobs with no origin keep the usual home-channel order for `deliver: origin`.
 With this option enabled, the host uses `API_SERVER_KEY` to append a reminder
 with `POST /api/sessions/{session_id}/messages` and a JSON body such as
 `{"role":"assistant","content":"Tea time"}`. The write follows the live
-continuation. Deleting a session removes its compression chain.
+continuation. A busy session returns HTTP 409 with code `session_active_turn`.
+Retry after the turn finishes. Deleting a session removes its compression chain.
 
 ## Script timeout
 

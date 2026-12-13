@@ -1582,7 +1582,8 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             ("POST", "/api/jobs/{job_id}/pause", self._handle_pause_job),
             ("POST", "/api/jobs/{job_id}/resume", self._handle_resume_job),
             ("POST", "/api/jobs/{job_id}/run", self._handle_run_job)]
-        if _get_scoped_secret("DRUZHOK_APP_DELIVERY") == "1":
+        from agent.secret_scope import is_multiplex_active
+        if is_multiplex_active() or _get_scoped_secret("DRUZHOK_APP_DELIVERY") == "1":
             routes.append(("POST", "/api/sessions/{session_id}/messages", self._handle_append_message))
         routes.extend(_room_grants._http_routes(self))
         routes.extend(_api_runs._http_routes(self))
@@ -2705,7 +2706,8 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             runner = self.gateway_runner or request.app.get("gateway_runner")
             session_store = getattr(runner, "session_store", None)
             if session_store is not None:
-                await asyncio.to_thread(session_store.remove_by_session_id, session_id)
+                for removed_id in deleted:
+                    await asyncio.to_thread(session_store.remove_by_session_id, removed_id)
             # Retirement erased the chat's image references; bytes nothing else holds go too. Off the
             # loop like every other media release: its holder check and unlink are one write txn.
             from gateway.session_ingress_media import collect_unheld_api_images

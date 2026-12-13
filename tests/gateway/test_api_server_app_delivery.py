@@ -47,6 +47,9 @@ async def test_append_requires_key_and_assistant_message(chat):
         for bad in ({"role": "user"}, {"role": "system"}, {"content": " "}, {"content": []}):
             assert (await client.post(path, headers=AUTH, json=BODY | bad)).status == 400
         assert (await client.post("/api/sessions/missing/messages", headers=AUTH, json=BODY)).status == 404
+        assert store.coordination.try_acquire_turn_lease(session_id="tip", holder="running")
+        assert (await client.post(path, headers=AUTH, json=BODY)).status == 409
+        store.coordination.release_turn_lease(session_id="tip", holder="running")
         assert (await client.post(path, headers=AUTH, json=BODY)).status == 200
         response = await client.get(path, headers=AUTH)
         data = (await response.json())["data"]

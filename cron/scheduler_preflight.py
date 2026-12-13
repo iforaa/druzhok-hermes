@@ -17,7 +17,7 @@ import os
 import threading
 from typing import Optional
 
-from cron import app as _app, inbox as _inbox
+from cron import inbox as _inbox
 from cron.env_settings import cron_env_setting
 from cron.job_args import cron_send_base_url
 
@@ -456,6 +456,9 @@ def _preflight_check_delivery(job: dict) -> Optional[str]:
             for token in _delivery._expand_routing_tokens(part):
                 # A dry run of delivery: the same resolver names the install exactly when delivery would.
                 target, error = _delivery.resolve_cron_destination(job, token, from_broadcast=part.lower() in _delivery._ROUTING_TOKENS)
+                if (not failure_only and target and target["platform"] == "app"
+                        and not _delivery._is_known_delivery_platform("app")):
+                    return "app delivery is disabled"
                 if error and failure_only:
                     # Needed only if the run fails: the failed delivery attempt reports it, the run goes ahead.
                     logger.info("preflight: failure destination '%s' unresolved: %s", token, error)
@@ -470,14 +473,14 @@ def _preflight_check_delivery(job: dict) -> Optional[str]:
 
     connected: Optional[set] = None
     for platform_name in platform_parts:
-        if platform_name.lower() == "app" and _app.enabled():
-            continue  # The host hook has no gateway adapter.
         if not _delivery._is_known_delivery_platform(platform_name):
             return (
                 f"delivery platform '{platform_name}' is not a known cron "
                 "delivery target. Fix the job's `deliver` value or configure "
                 "the platform's gateway credentials."
             )
+        if platform_name.lower() == "app":
+            continue  # The host hook has no gateway adapter.
         if connected is None:
             try:
                 from gateway.config import load_gateway_config
