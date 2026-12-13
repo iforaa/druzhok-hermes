@@ -874,7 +874,7 @@ class RelayHostRegistry:
             if host is not None or not create:
                 return host
             if _relay_disabled_by_host():
-                # Druzhok: the host runs no Relay producer or consumer, so the
+                # Fork: the host runs no Relay producer or consumer, so the
                 # native binding (~10 MB a bot) is never loaded.
                 host = NoopRelayRuntime(profile_key=key, reason=f"{RELAY_DISABLED_ENV}=1")
                 self._hosts[key] = host
@@ -1336,7 +1336,7 @@ def current_profile_key() -> str:
     return _PROFILE_KEY_CACHE.get(str(home)) or _PROFILE_KEY_CACHE.setdefault(str(home), str(home.resolve()))
 
 
-# Druzhok: a host that uses no Relay plugin, exporter or shared metrics sets this
+# Fork: a host that uses no Relay plugin, exporter or shared metrics sets this
 # so every profile gets NoopRelayRuntime and nemo_relay is never imported.
 RELAY_DISABLED_ENV = "HERMES_RELAY_DISABLED"
 

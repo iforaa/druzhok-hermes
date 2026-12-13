@@ -1,4 +1,4 @@
-"""Druzhok: HERMES_RELAY_DISABLED keeps every profile on NoopRelayRuntime, never loading nemo_relay."""
+"""Fork: HERMES_RELAY_DISABLED keeps every profile on NoopRelayRuntime, never loading nemo_relay."""
 
 import os
 import subprocess
