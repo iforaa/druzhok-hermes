@@ -14,7 +14,7 @@ from tests.fixtures.storage_seed import seed_session
 
 
 def test_compressed_api_origin_and_home_fallback(monkeypatch):
-    monkeypatch.setenv("DRUZHOK_APP_DELIVERY", "1")
+    monkeypatch.setenv("HERMES_APP_DELIVERY", "1")
     monkeypatch.setenv("TELEGRAM_HOME_CHANNEL", "123")
     with open_persistence(profile_scope()) as store:
         seed_session(store, "root", "api_server", end_reason="compression")
@@ -40,8 +40,8 @@ def test_compressed_api_origin_and_home_fallback(monkeypatch):
                                                            ("app:side", "side", 302), ("origin", "root", 503)])
 def test_app_hook(monkeypatch, destination, session_id, status):
     url = "https://host.invalid/hooks/app-delivery"
-    monkeypatch.setenv("DRUZHOK_APP_DELIVERY", "1")
-    monkeypatch.setenv("DRUZHOK_APP_DELIVERY_URL", url)
+    monkeypatch.setenv("HERMES_APP_DELIVERY", "1")
+    monkeypatch.setenv("HERMES_APP_DELIVERY_URL", url)
     monkeypatch.setenv("OPENAI_API_KEY", "tenant-key")
     calls = []
 
@@ -69,8 +69,8 @@ def test_app_hook(monkeypatch, destination, session_id, status):
 def test_queued_app_reminder_redacts_name_and_records_outcome(monkeypatch, status):
     from cron import executions, jobs, scheduler
 
-    monkeypatch.setenv("DRUZHOK_APP_DELIVERY", "1")
-    monkeypatch.setenv("DRUZHOK_APP_DELIVERY_URL", "https://host.invalid/hooks/app-delivery")
+    monkeypatch.setenv("HERMES_APP_DELIVERY", "1")
+    monkeypatch.setenv("HERMES_APP_DELIVERY_URL", "https://host.invalid/hooks/app-delivery")
     monkeypatch.setenv("OPENAI_API_KEY", "tenant-key")
     secret = "sk-" + "A" * 32
     calls = []
@@ -92,7 +92,7 @@ def test_queued_app_reminder_redacts_name_and_records_outcome(monkeypatch, statu
 
 
 def test_disabled_app_origin_never_falls_back_to_home(monkeypatch):
-    monkeypatch.delenv("DRUZHOK_APP_DELIVERY", raising=False)
+    monkeypatch.delenv("HERMES_APP_DELIVERY", raising=False)
     monkeypatch.setenv("TELEGRAM_HOME_CHANNEL", "123")
     job = {"id": "j", "deliver": "origin", "origin": {"platform": "app", "chat_id": "root"}}
     assert _preflight_check_delivery(job) == "app delivery is disabled"
@@ -104,7 +104,7 @@ def test_child_job_inherits_main_chat(monkeypatch):
     from cron.scheduler import _reload_dotenv_and_publish_delivery_target
     from gateway.session_context import _VAR_MAP
 
-    monkeypatch.setenv("DRUZHOK_APP_DELIVERY", "1")
+    monkeypatch.setenv("HERMES_APP_DELIVERY", "1")
     tokens = set_session_vars(platform="cron", cron_session="1")
     try:
         _reload_dotenv_and_publish_delivery_target({"id": "parent", "deliver": "app"})

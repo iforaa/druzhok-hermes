@@ -64,7 +64,7 @@ def delete_session(store, session_id, sessions_dir) -> tuple[str, ...]:
     from persistence import SessionWriteGuarded
 
     media_root = str(native_inputs_root())
-    if get_scoped_secret("DRUZHOK_APP_DELIVERY") == "1":
+    if get_scoped_secret("HERMES_APP_DELIVERY") == "1":
         outcome = store.sessions.delete_many([session_id], skip_guarded=True, include_compression_chain=True,
                                              media_root=media_root)
         if outcome.skipped_guarded:
