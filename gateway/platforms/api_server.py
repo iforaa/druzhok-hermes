@@ -1583,7 +1583,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             ("POST", "/api/jobs/{job_id}/resume", self._handle_resume_job),
             ("POST", "/api/jobs/{job_id}/run", self._handle_run_job)]
         from agent.secret_scope import is_multiplex_active
-        if is_multiplex_active() or _get_scoped_secret("DRUZHOK_APP_DELIVERY") == "1":
+        if is_multiplex_active() or _get_scoped_secret("HERMES_APP_DELIVERY") == "1":
             routes.append(("POST", "/api/sessions/{session_id}/messages", self._handle_append_message))
         routes.extend(_room_grants._http_routes(self))
         routes.extend(_api_runs._http_routes(self))
@@ -2719,7 +2719,7 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
         """Append a reminder from the authenticated app host."""
         from gateway.platforms.api_server_store import append_assistant_message
 
-        if _get_scoped_secret("DRUZHOK_APP_DELIVERY") != "1":
+        if _get_scoped_secret("HERMES_APP_DELIVERY") != "1":
             return _error_response("Not found", 404)
         if not self._expected_api_key():
             return self._auth_failed_response()

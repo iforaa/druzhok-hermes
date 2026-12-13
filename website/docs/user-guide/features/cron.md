@@ -1065,7 +1065,7 @@ A call whose arguments were not valid JSON is not a refusal either. The failed r
 
 ### КлеоХаб app delivery
 
-In this fork, set `DRUZHOK_APP_DELIVERY=1` and point `DRUZHOK_APP_DELIVERY_URL`
+In this fork, set `HERMES_APP_DELIVERY=1` and point `HERMES_APP_DELIVERY_URL`
 at the trusted host's `/hooks/app-delivery` endpoint. The hook receives the bot's
 `OPENAI_API_KEY` as a bearer token. Only HTTP 2xx counts as delivery.
 

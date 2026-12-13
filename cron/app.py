@@ -6,7 +6,7 @@ from gateway.platforms._shared import get_scoped_secret
 
 
 def enabled() -> bool:
-    return get_scoped_secret("DRUZHOK_APP_DELIVERY") == "1"
+    return get_scoped_secret("HERMES_APP_DELIVERY") == "1"
 
 
 def origin(chat_id: str) -> dict[str, str]:
@@ -26,10 +26,10 @@ def origin(chat_id: str) -> dict[str, str]:
 def deliver(job_id: str, job_name: str, chat_id: str | None, text: str) -> str | None:
     import httpx
 
-    url = get_scoped_secret("DRUZHOK_APP_DELIVERY_URL", "").strip()
+    url = get_scoped_secret("HERMES_APP_DELIVERY_URL", "").strip()
     key = get_scoped_secret("OPENAI_API_KEY", "").strip()
     if not url or not key:
-        return "app delivery requires DRUZHOK_APP_DELIVERY_URL and OPENAI_API_KEY"
+        return "app delivery requires HERMES_APP_DELIVERY_URL and OPENAI_API_KEY"
     if not text:
         return "app delivery requires non-empty text"
     payload = {

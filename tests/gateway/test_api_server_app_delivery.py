@@ -13,7 +13,7 @@ from tests.fixtures.storage_seed import seed_messages, seed_session
 
 @pytest.fixture
 def chat(monkeypatch, api_store):
-    monkeypatch.setenv("DRUZHOK_APP_DELIVERY", "1")
+    monkeypatch.setenv("HERMES_APP_DELIVERY", "1")
     store = open_persistence(profile_scope())
     api_store(store)
     adapter = APIServerAdapter(PlatformConfig(enabled=True, extra={"key": "test-api-server-key"}))
