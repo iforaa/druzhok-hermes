@@ -59,7 +59,18 @@ def delete_session(store, session_id, sessions_dir) -> bool:
     True when a row was removed."""
     from gateway.session_ingress_media import native_inputs_root
     from session_retention import after_sessions_removed
-    removed = store.sessions.delete(session_id, refuse_guarded=True, media_root=str(native_inputs_root()))
+    from gateway.platforms._shared import get_scoped_secret
+    from persistence import SessionWriteGuarded
+
+    media_root = str(native_inputs_root())
+    if get_scoped_secret("DRUZHOK_APP_DELIVERY") == "1":
+        outcome = store.sessions.delete_many([session_id], skip_guarded=True, include_compression_chain=True,
+                                             media_root=media_root)
+        if outcome.skipped_guarded:
+            raise SessionWriteGuarded(session_id)
+        removed = outcome.removed_ids
+    else:
+        removed = store.sessions.delete(session_id, refuse_guarded=True, media_root=media_root)
     after_sessions_removed(store, store.scope.profile_dir, removed, reason="delete", primary=session_id,
                            sessions_dir=sessions_dir)
     return bool(removed)
@@ -93,6 +104,26 @@ def _parse_api_before_cursor(raw_cursor, *, order, offset, view, error_response)
     if parsed.view is not view:
         return None, error_response("before_cursor view does not match include_compacted", 400, code="invalid_pagination")
     return parsed, None
+
+
+async def append_assistant_message(store, session_id, content, *, error_response, json_response):
+    from persistence import CompressionClosed, SessionRowMissing
+    from persistence.conversation.messages import NewMessage
+
+    if await store.aio.sessions.get(session_id) is None:
+        return error_response("Session not found", 404, code="session_not_found")
+    message = NewMessage(role="assistant", content=content)
+    # A rotation between resolution and append rejects the write without inserting a row.
+    for _ in range(2):
+        live = await store.aio.lineage.resolve_resume_target(session_id)
+        try:
+            row_id = await store.aio.messages.append(live, message)
+        except CompressionClosed:
+            continue
+        except SessionRowMissing:
+            return error_response("Session not found", 404, code="session_not_found")
+        return json_response({"object": "hermes.message", "session_id": session_id, "id": row_id})
+    return error_response("Session is rotating", 409, code="session_active_turn")
 
 
 async def read_session_messages_response(adapter, request, *, coerce_bool, error_response, json_response):

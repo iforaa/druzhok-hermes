@@ -17,7 +17,7 @@ import os
 import threading
 from typing import Optional
 
-from cron import inbox as _inbox
+from cron import app as _app, inbox as _inbox
 from cron.env_settings import cron_env_setting
 from cron.job_args import cron_send_base_url
 
@@ -470,6 +470,8 @@ def _preflight_check_delivery(job: dict) -> Optional[str]:
 
     connected: Optional[set] = None
     for platform_name in platform_parts:
+        if platform_name.lower() == "app" and _app.enabled():
+            continue  # The host hook has no gateway adapter.
         if not _delivery._is_known_delivery_platform(platform_name):
             return (
                 f"delivery platform '{platform_name}' is not a known cron "
