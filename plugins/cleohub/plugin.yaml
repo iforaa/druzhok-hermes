@@ -1,0 +1,4 @@
+name: cleohub
+version: "0.1.0"
+description: "The hosting service's own tools (plan, help, notices, invites, avatar, music, storage) as plain tools, without an MCP client. At load it asks the host for the list (POST <host>/mcp/cleohub, JSON-RPC tools/list) and registers each one in the cleohub toolset; a call is one tools/call request. The host is the OpenAI-compatible endpoint in OPENAI_BASE_URL (without /v1), authenticated with OPENAI_API_KEY."
+author: "Hermes fork"
