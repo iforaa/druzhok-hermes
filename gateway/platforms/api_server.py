@@ -1582,6 +1582,9 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             ("POST", "/api/jobs/{job_id}/pause", self._handle_pause_job),
             ("POST", "/api/jobs/{job_id}/resume", self._handle_resume_job),
             ("POST", "/api/jobs/{job_id}/run", self._handle_run_job)]
+        from agent.secret_scope import is_multiplex_active
+        if is_multiplex_active() or _get_scoped_secret("DRUZHOK_APP_DELIVERY") == "1":
+            routes.append(("POST", "/api/sessions/{session_id}/messages", self._handle_append_message))
         routes.extend(_room_grants._http_routes(self))
         routes.extend(_api_runs._http_routes(self))
         if _CRON_AVAILABLE:
@@ -2703,12 +2706,34 @@ class APIServerAdapter(OpenAICompatRoutesMixin, BasePlatformAdapter):
             runner = self.gateway_runner or request.app.get("gateway_runner")
             session_store = getattr(runner, "session_store", None)
             if session_store is not None:
-                await asyncio.to_thread(session_store.remove_by_session_id, session_id)
+                for removed_id in deleted:
+                    await asyncio.to_thread(session_store.remove_by_session_id, removed_id)
             # Retirement erased the chat's image references; bytes nothing else holds go too. Off the
             # loop like every other media release: its holder check and unlink are one write txn.
             from gateway.session_ingress_media import collect_unheld_api_images
             await _api_drain.drain_gate(self).to_thread(collect_unheld_api_images, store)
         return web.json_response({"object": "hermes.session.deleted", "id": session_id, "deleted": bool(deleted)})
+
+    @_require_auth
+    async def _handle_append_message(self, request: web.Request) -> web.Response:
+        """Append a reminder from the authenticated app host."""
+        from gateway.platforms.api_server_store import append_assistant_message
+
+        if _get_scoped_secret("DRUZHOK_APP_DELIVERY") != "1":
+            return _error_response("Not found", 404)
+        if not self._expected_api_key():
+            return self._auth_failed_response()
+        body, err = await self._read_json_body(request)
+        if err is not None:
+            return err
+        content = body.get("content")
+        if body.get("role") != "assistant" or not isinstance(content, str) or not content.strip():
+            return _error_response("Expected an assistant message with non-empty text", 400)
+        store = self._store_beside(await self._ensure_store_async())
+        if store is None:
+            return self._session_db_unavailable()
+        return await append_assistant_message(store, request.match_info["session_id"], content,
+                                              error_response=_error_response, json_response=web.json_response)
 
     @_require_auth
     async def _handle_session_messages(self, request: web.Request) -> web.Response:

@@ -67,6 +67,10 @@ def _origin_from_env(
     origin_chat_id = get_session_env("HERMES_SESSION_CHAT_ID")
     if not (origin_platform and origin_chat_id):
         return None
+    if origin_platform == "api_server":
+        from cron import app
+        if app.enabled():
+            return app.origin(origin_chat_id)
     # A non-push surface (api_server: request/response, ``send()`` is a stub) cannot receive a
     # fire-time report, so an origin stamp would make ``deliver=origin`` fail silently on every
     # fire (#69304). No origin => the home-channel fallback + creation-time notice apply.
@@ -180,7 +184,7 @@ def _mode_guidance_notes(job: dict[str, Any], user_deliver: Optional[str]) -> li
             parts = target.strip().split(":")
             if (
                 len(parts) == 2
-                and parts[0] not in ("bot-chat", "room", "sms")
+                and parts[0] not in ("bot-chat", "room", "sms", "app")
                 and parts[1]
                 and not parts[1].startswith("#")):
                 notes.append(
@@ -299,6 +303,8 @@ def _resolve_cron_context_deliver(deliver: Optional[str]) -> Optional[str]:
     def _creator_target() -> str:
         platform = get_session_env("HERMES_CRON_AUTO_DELIVER_PLATFORM", "").strip()
         chat_id = get_session_env("HERMES_CRON_AUTO_DELIVER_CHAT_ID", "").strip()
+        if platform == "app" and not chat_id:
+            return "app"
         if not platform or not chat_id:
             return "local"
         thread_id = get_session_env("HERMES_CRON_AUTO_DELIVER_THREAD_ID", "").strip()

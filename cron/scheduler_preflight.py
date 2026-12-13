@@ -456,6 +456,9 @@ def _preflight_check_delivery(job: dict) -> Optional[str]:
             for token in _delivery._expand_routing_tokens(part):
                 # A dry run of delivery: the same resolver names the install exactly when delivery would.
                 target, error = _delivery.resolve_cron_destination(job, token, from_broadcast=part.lower() in _delivery._ROUTING_TOKENS)
+                if (not failure_only and target and target["platform"] == "app"
+                        and not _delivery._is_known_delivery_platform("app")):
+                    return "app delivery is disabled"
                 if error and failure_only:
                     # Needed only if the run fails: the failed delivery attempt reports it, the run goes ahead.
                     logger.info("preflight: failure destination '%s' unresolved: %s", token, error)
@@ -476,6 +479,8 @@ def _preflight_check_delivery(job: dict) -> Optional[str]:
                 "delivery target. Fix the job's `deliver` value or configure "
                 "the platform's gateway credentials."
             )
+        if platform_name.lower() == "app":
+            continue  # The host hook has no gateway adapter.
         if connected is None:
             try:
                 from gateway.config import load_gateway_config

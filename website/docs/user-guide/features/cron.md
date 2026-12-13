@@ -949,7 +949,7 @@ Only the job's **own conversation** is ever touched:
 - the **origin chat** the job was created in;
 - the **home-channel fallback** when `deliver: origin` captured no origin (jobs
   created by scripts, or from a session on the request/response `api_server`
-  platform, which cannot receive a delivery) — the
+  platform with default settings) — the
   user's primary conversation standing in for the origin;
 - a job's **single explicit `platform:chat` target**, but only when the job
   itself opts in with `attach_to_session: true` — the job author declares that
@@ -1062,6 +1062,24 @@ as failed automatically. A run where at least one tool ran, or a text-only run, 
 call that execution middleware answered without running the tool, since that may be a real result.
 A call whose arguments were not valid JSON is not a refusal either. The failed run's line in
 `cron/usage_audit.jsonl` still records the tokens the model used.
+
+### КлеоХаб app delivery
+
+In this fork, set `DRUZHOK_APP_DELIVERY=1` and point `DRUZHOK_APP_DELIVERY_URL`
+at the trusted host's `/hooks/app-delivery` endpoint. The hook receives the bot's
+`OPENAI_API_KEY` as a bearer token. Only HTTP 2xx counts as delivery.
+
+Jobs created by the agent during an API conversation capture the compression
+root as their app chat ID. Direct REST job creation has no conversation context.
+Use `origin` for that chat or `app:<root-id>` for a specific app chat.
+A bare `app` without an app origin sends a null session ID for the host to route.
+Jobs with no origin keep the usual home-channel order for `deliver: origin`.
+
+With this option enabled, the host uses `API_SERVER_KEY` to append a reminder
+with `POST /api/sessions/{session_id}/messages` and a JSON body such as
+`{"role":"assistant","content":"Tea time"}`. The write follows the live
+continuation. A busy session returns HTTP 409 with code `session_active_turn`.
+Retry after the turn finishes. Deleting a session removes its compression chain.
 
 ## Script timeout
 
