@@ -5,6 +5,13 @@ A group runs only if its id is in ``HERMES_GROUP_CHATS``. Its turns get ``group_
 local files that go out are the pictures ``image_generate`` made in that same turn (the turn's outbox),
 each approved once for that chat while its delivery runs; ``group_media`` lists the inbound kinds a
 turn may see. DMs are untouched: every helper here answers False / passes through for them.
+
+``HERMES_GROUP_LIMITS=off`` turns every limit off: a group turn is then a turn like a DM's, and a member
+of an approved group may press its inline buttons. The approved list and the restart-pause fix stay on
+whatever it says; they ask ``is_telegram_group*``, every limit asks ``is_limited_group*`` or
+``group_limits_on``. Under profile multiplexing, every read outside a profile's scope keeps the limits
+on: reply delivery (files to a group are dropped), the inline-button gate and the slash-command gate at
+ingress. Session resets do not count such a read as a mode.
 """
 
 from __future__ import annotations
@@ -17,17 +24,20 @@ import time
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Optional
 
+from agent.secret_scope import current_secret_scope, is_multiplex_active
 from gateway.config import Platform
 from gateway.platforms._shared import platform_gate_env
 
 logger = logging.getLogger(__name__)
 
 GROUP_CHATS_ENV = "HERMES_GROUP_CHATS"
+LIMITS_ENV = "HERMES_GROUP_LIMITS"
 FALLBACK_TOOLSETS = ("web",)
 # Not even a config value opens these: ``memory`` loads MEMORY.md and USER.md whatever skip_memory says.
 NEVER_TOOLSETS = frozenset({"memory", "session_search", "sites"})
 # ``SessionEntry.metadata`` key set on sessions created under these limits. An entry without it was
-# created before them: its stored prompt, pinned tools and transcript may hold owner data.
+# created before them or with them off: its stored prompt, pinned tools and transcript may hold owner
+# data. A group entry whose marker disagrees with the current mode is reset (``_route_reset_reason``).
 SESSION_MARKER = "group_limits"
 _DM_CHAT_TYPES = frozenset({"dm", "private"})  # "private" is Telegram's own word for a DM
 MEDIA_NOTE = "[The user attached media. Only its text, if it is shown here, is available in a group chat.]"
@@ -43,16 +53,38 @@ _validated: dict[tuple[str, str], float] = {}  # (chat id, real path) kept by dr
 _approvals: dict[tuple[str, str], int] = {}  # (chat id, real path) -> deliveries sending it now
 
 
-def is_limited_group_chat(platform: Any, chat_type: Any) -> bool:
+def limits_mode_known() -> bool:
+    """False under profile multiplexing outside every profile's secret scope: nobody's switch is readable."""
+    return not (is_multiplex_active() and current_secret_scope() is None)
+
+
+def group_limits_on() -> bool:
+    """Only the exact value ``off`` turns the limits off; unset or anything else keeps them (fail closed).
+    A read where the mode is unknown (``limits_mode_known``) keeps them too."""
+    if not limits_mode_known():
+        return True
+    return platform_gate_env(LIMITS_ENV) != "off"
+
+
+def is_telegram_group_chat(platform: Any, chat_type: Any) -> bool:
     """Anything on Telegram that is not a DM. An empty chat type counts as a group: fail closed.
     ``platform`` is a ``Platform`` or its stored value (an admission row's encoded source)."""
     return platform in (Platform.TELEGRAM, Platform.TELEGRAM.value) and str(chat_type or "").strip().lower() not in _DM_CHAT_TYPES
 
 
-def is_limited_group(source: Any) -> bool:
+def is_telegram_group(source: Any) -> bool:
     if source is None:
         return False
-    return is_limited_group_chat(getattr(source, "platform", None), getattr(source, "chat_type", "dm"))
+    return is_telegram_group_chat(getattr(source, "platform", None), getattr(source, "chat_type", "dm"))
+
+
+def is_limited_group_chat(platform: Any, chat_type: Any) -> bool:
+    """A Telegram group while the limits are on."""
+    return is_telegram_group_chat(platform, chat_type) and group_limits_on()
+
+
+def is_limited_group(source: Any) -> bool:
+    return is_telegram_group(source) and group_limits_on()
 
 
 def approved_group_chats() -> frozenset[str]:

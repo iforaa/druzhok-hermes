@@ -1025,7 +1025,7 @@ class SessionStore(
         """One routing transition for the single-flight owner. All blocking I/O (SQLite SELECTs,
         index rewrite + fsync, recovery queries) runs *outside* ``self._lock``, which protects
         only ``_entries`` / ``_loaded`` mutations."""
-        from gateway.group_limits import is_limited_group
+        from gateway.group_limits import is_telegram_group
         session_key = self._generate_session_key(source)
         now = _now()
         if not force_new:
@@ -1064,8 +1064,8 @@ class SessionStore(
         # Phase 3 (no lock): recovery + create + save + DB ops.
         if decision.restore_owner is not None:
             self._route_restore(decision, session_key)
-        # Fork: a durable row cannot prove it was created under the group limits, so never adopt one.
-        if decision.needs_recover and decision.prev_session_id is None and not is_limited_group(source):
+        # Fork: a durable row cannot prove which group limits mode made it, so a group never adopts one.
+        if decision.needs_recover and decision.prev_session_id is None and not is_telegram_group(source):
             self._route_recover(decision, session_key, source, now)
         create_kwargs = None
         if decision.entry is None:
@@ -1117,7 +1117,7 @@ class SessionStore(
             stale_hit = checks is not None and ((checked and checks.is_stale) or bool(
                 healed and checks.tip_is_delegate_child and entry.session_id == checks.canonical_id))
             reset_reason = checks.reset_reason if checked else None
-            # Fork: a compression-tip heal must not carry an unmarked group session past the limits.
+            # Fork: a compression-tip heal must not carry a group session into the other limits mode.
             if not checked and self._route_reset_reason(entry) == "group_limits":
                 reset_reason = "group_limits"
             if stale_hit and checks and checks.delegate_owner and not reset_reason:
