@@ -158,12 +158,20 @@ def _resolve_lineage(persistence, session_id: str) -> str:
     return _resolve_to_parent(persistence, session_id)[0]
 
 
+def _group_limits_on() -> bool:
+    """Fork: with ``HERMES_GROUP_LIMITS=off`` group text is searchable like any other session's."""
+    from gateway.group_limits import group_limits_on  # health: allow PLC0415 -- fork: a tool loads gateway modules only when it runs, never at import
+    return group_limits_on()
+
+
 def _holds_group_text(persistence, session_id: str) -> bool:
     """Fork: every shape asks this before returning a session's text. A stranger wrote in a Telegram group, and
     this tool runs in turns with terminal and memory. An ancestor counts, because compression and branching carry its
     text into the child; a failed lookup counts too. A row with no chat fields (older than those columns) hides itself
     and whatever descends from it, except a session proven to be a Telegram DM: a lineage stays in one chat, so that
-    row was the same DM."""
+    row was the same DM. Nothing is hidden while the group limits are off."""
+    if not _group_limits_on():
+        return False
     try:
         states, seen, cur = [], set(), session_id
         while cur and cur not in seen:
@@ -610,7 +618,7 @@ def _discover(persistence, query: str, role_filter: Optional[list[str]], limit: 
             title_result = None
     raw_results, err = _loud(lambda: _search_rows(
         persistence, query, role_filter, _DISCOVER_SCAN_LIMIT, sort, after_ts, before_ts,
-        exclude_sources=list(_HIDDEN_SESSION_SOURCES), exclude_telegram_groups=True), "FTS5 search failed: %s",
+        exclude_sources=list(_HIDDEN_SESSION_SOURCES), exclude_telegram_groups=_group_limits_on()), "FTS5 search failed: %s",
         "Search failed")
     if err:
         return err
@@ -731,7 +739,7 @@ def _search_session(persistence, session_id: str, query: str, role_filter: Optio
 
     def _search(scan_limit: int, **narrow):
         return _search_rows(persistence, query, role_filter, scan_limit, sort, after_ts, before_ts,
-                            exclude_telegram_groups=True, **narrow)
+                            exclude_telegram_groups=_group_limits_on(), **narrow)
     # The own leg needs no Python filtering, so `limit` rows suffice; the other leg over-fetches for the guard.
     own_sid = current_session_id if current_session_id in scope else None
     own, err = (_loud(lambda: _search(limit, compacted_in_session=own_sid), "FTS5 search failed: %s", "Search failed")
@@ -874,7 +882,7 @@ def _list_recent_sessions(persistence, limit: int, current_session_id: str | Non
         # cooperative SQLite VM cancellation deadline.
         sessions = persistence.sessions.list_recent_sessions(RecentBrowseQuery(
             limit=limit + 15,  # extra so we can skip current / compression roots
-            exclude_sources=_HIDDEN_SESSION_SOURCES, exclude_telegram_groups=True, timeout_seconds=3.0))
+            exclude_sources=_HIDDEN_SESSION_SOURCES, exclude_telegram_groups=_group_limits_on(), timeout_seconds=3.0))
         sessions = [s for s in sessions if not _holds_group_text(persistence, s.session_id)]
         current_root, has_compression_hop = (
             _resolve_to_parent(persistence, current_session_id) if current_session_id else (None, False))

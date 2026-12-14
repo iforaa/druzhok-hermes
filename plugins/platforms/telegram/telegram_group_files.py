@@ -5,7 +5,8 @@ file except a picture ``group_delivery`` approved for that chat while that reply
 (``gateway.group_limits``). The approval is used up by the first public send that passes the gate.
 That send's own retries and fallbacks (inline flood retry, deferred re-upload, photo -> document,
 album -> single photo) run inside its scope and pass. Every other send opens a fresh scope and needs an
-approval of its own, so outside a delivery it is refused.
+approval of its own, so outside a delivery it is refused. With ``HERMES_GROUP_LIMITS=off`` a group gets
+every file a DM gets.
 """
 
 import functools
@@ -15,7 +16,7 @@ from contextvars import ContextVar
 from typing import Any, Optional
 from urllib.parse import unquote
 
-from gateway.group_limits import take_group_file_approval
+from gateway.group_limits import group_limits_on, take_group_file_approval
 from gateway.platforms.base import SendResult
 
 logger = logging.getLogger("plugins.platforms.telegram.adapter")
@@ -39,8 +40,9 @@ def group_send(fn):
     return wrapper
 
 
-def _is_dm(chat_id: Any) -> bool:
-    return str(chat_id).strip().isdigit()
+def _unlimited(chat_id: Any) -> bool:
+    """A DM, or any chat while the group limits are off."""
+    return str(chat_id).strip().isdigit() or not group_limits_on()
 
 
 def _cleared(chat_id: Any) -> bool:
@@ -59,15 +61,16 @@ def _use_approval(chat_id: Any, path: str) -> bool:
 
 
 def group_file_refused(adapter: Any, chat_id: Any, path: str) -> Optional[SendResult]:
-    if _is_dm(chat_id) or _cleared(chat_id) or _use_approval(chat_id, path):
+    if _unlimited(chat_id) or _cleared(chat_id) or _use_approval(chat_id, path):
         return None
     logger.warning("[%s] Refused to send a local file to group chat %s: %s", adapter.name, chat_id, os.path.basename(path))
     return SendResult(success=False, error="Local files are not delivered to group chats")
 
 
 def group_images(adapter: Any, chat_id: Any, images: list) -> list:
-    """``(url, alt)`` images a chat may get: every one in a DM; in a group, URLs and approved pictures."""
-    if _is_dm(chat_id) or _cleared(chat_id):
+    """``(url, alt)`` images a chat may get: every one in a DM or while the group limits are off; otherwise
+    in a group, URLs and approved pictures."""
+    if _unlimited(chat_id) or _cleared(chat_id):
         return images
     kept = [img for img in images if not img[0].startswith("file://") or _use_approval(chat_id, unquote(img[0][7:]))]
     if len(kept) != len(images):

@@ -177,9 +177,13 @@ class SessionLifecycleMixin:
 
     def _route_reset_reason(self, entry: SessionEntry) -> Optional[str]:
         """Only explicit suspension replaces a routed conversation; time never does."""
-        # Fork: so does a group session not created under the limits; it may hold owner data.
-        from gateway.group_limits import SESSION_MARKER, is_limited_group_chat
-        if is_limited_group_chat(entry.platform, entry.chat_type) and not entry.metadata.get(SESSION_MARKER):
+        # Fork: so does a group session created in the other limits mode. One made without the limits may
+        # hold owner data; one made under them has a stored limited prompt and tool pin an unlimited turn
+        # would restore.
+        # A read that cannot know the mode (multiplexed, unscoped: observed chatter) resets nothing.
+        from gateway.group_limits import SESSION_MARKER, group_limits_on, is_telegram_group_chat, limits_mode_known
+        if (is_telegram_group_chat(entry.platform, entry.chat_type) and limits_mode_known()
+                and bool(entry.metadata.get(SESSION_MARKER)) is not group_limits_on()):
             return "group_limits"
         return "suspended" if entry.suspended else None
 

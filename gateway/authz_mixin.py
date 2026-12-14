@@ -887,9 +887,10 @@ class GatewayAuthorizationMixin:
         if local_verdict is not None:
             return local_verdict
 
-        # Fork: a Telegram group is admitted by this list and nothing else, owner included.
-        from gateway.group_limits import group_chat_approved, is_limited_group
-        if is_limited_group(source):
+        # Fork: a Telegram group is admitted by this list and nothing else, owner included, whether the
+        # group limits are on or off.
+        from gateway.group_limits import group_chat_approved, is_telegram_group
+        if is_telegram_group(source):
             return group_chat_approved(source.chat_id)
         # Webhook events are HMAC-verified; a ``trusted_inbound`` platform's events come from the
         # service its adapter authenticated to (no human sender to allowlist).

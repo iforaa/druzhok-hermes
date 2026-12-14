@@ -234,6 +234,7 @@ from plugins.platforms.telegram.telegram_typing_gate import claim_ai_action, typ
 from plugins.platforms.telegram.telegram_voice_mention import admit_media, cache_inbound_voice
 from plugins.platforms.telegram.telegram_group_observe import apply_group_observe_attribution, observed_media_note, shared_sender_suffix
 from plugins.platforms.telegram.telegram_picker_labels import model_button_labels
+from gateway.group_limits import group_limits_on, is_limited_group
 from plugins.platforms.telegram.telegram_group_files import group_file_refused, group_images, group_send
 from plugins.platforms.telegram.telegram_topic_routing import TelegramTopicRoutingMixin
 from plugins.platforms.telegram.telegram_vault_code import TelegramVaultCodeMixin
@@ -714,8 +715,9 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
     _env_allowlist_decision = staticmethod(env_allowlist_decision)
 
     def toolsets_for_source(self, source) -> Optional[list[str]]:
-        """Fork: a group turn's toolsets; ``resolve_group_toolsets`` fails closed on a bad value."""
-        if source.chat_type in ("dm", "private"):
+        """Fork: a group turn's toolsets; ``resolve_group_toolsets`` fails closed on a bad value. With the
+        group limits off a group gets the platform's own toolsets, like a DM."""
+        if not is_limited_group(source):
             return None
         return (getattr(self.config, "extra", None) or {}).get("group_toolsets")
 
@@ -732,8 +734,9 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             return False
         refresh_telegram_gates(self)
         normalized_chat_type = self._normalize_chat_type(chat_type, is_forum=thread_id is not None)
-        # Fork: every member of an approved group is authorized to talk; none may press a gated button.
-        if normalized_chat_type in {"group", "forum", "channel"}:
+        # Fork: every member of an approved group is authorized to talk; none may press a gated button
+        # while the group limits are on. With them off the group is admitted below like any chat.
+        if normalized_chat_type in {"group", "forum", "channel"} and group_limits_on():
             return False
         # Preferred: the auth callback GatewayRunner injects (set_authorization_check) → full
         # _is_user_authorized chain; also works for a multiplexed adapter whose _message_handler is a
