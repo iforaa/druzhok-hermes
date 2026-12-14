@@ -152,13 +152,16 @@ def _topic_lane(message):
     return getattr(message, "message_thread_id", None)
 
 
+_POLL_LANE = ("poll", None)
+
+
 class PerChatUpdateProcessor(SimpleUpdateProcessor):
     """Concurrent across chats and Telegram topics, FIFO within one topic.
 
     PTB's default processor (max_concurrent_updates=1) awaits every update inline, so one slow
     handler deafens all chats; plain concurrency fixes that but lets a chat's second update finish
-    before its first. Each update here waits for the previous update in the same ``(chat, thread)`` lane; updates
-    without a chat (inline queries) run unchained.
+    before its first. Each update here waits for the previous update in the same ``(chat, thread)`` lane; poll and
+    poll_answer updates (no chat) share one lane; other updates without a chat (inline queries) run unchained.
     """
 
     __slots__ = ("_adopt", "_tails")
@@ -182,10 +185,13 @@ class PerChatUpdateProcessor(SimpleUpdateProcessor):
 
     async def do_process_update(self, update, coroutine) -> None:
         chat = getattr(update, "effective_chat", None)
-        if chat is None:
+        if chat is not None:
+            keys = self._lane_keys(chat, getattr(update, "effective_message", None))
+        elif getattr(update, "poll", None) is not None or getattr(update, "poll_answer", None) is not None:
+            keys = (_POLL_LANE,)  # Fork: chatless votes keep arrival order (a changed vote must land last)
+        else:
             await coroutine
             return
-        keys = self._lane_keys(chat, getattr(update, "effective_message", None))
         prevs = [prev for prev in (self._tails.get(key) for key in keys) if prev is not None]
         done = asyncio.get_running_loop().create_future()
         for key in keys:
