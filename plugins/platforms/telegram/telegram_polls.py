@@ -4,7 +4,7 @@ Telegram tells a bot about its own polls only through chatless updates: ``poll``
 and ``poll_answer`` (one voter's choice, non-anonymous polls only). Neither names a chat, so each
 poll is recorded when the bot sends it, keyed by poll id with the chat and the *routable* thread id
 (``_effective_message_thread_id``, the value the session carries: forum General is ``"1"``). An
-update for a poll id the store does not hold is ignored and never creates a record: druzhok
+update for a poll id the store does not hold is ignored and never creates a record: the host
 forwards every vote, including ones for polls a previous store or another bot made.
 
 The file is ``telegram_polls.json`` in the adapter's profile home, written with
