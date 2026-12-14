@@ -2739,6 +2739,8 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         app.add_handler(TelegramMessageHandler(filters.LOCATION | getattr(filters, "VENUE", filters.LOCATION), self._handle_location_message))
         from plugins.platforms.telegram.telegram_dice import handle_dice_message  # #78719
         app.add_handler(TelegramMessageHandler(filters.Dice.ALL, lambda u, c: handle_dice_message(self, u, c)))
+        from plugins.platforms.telegram.telegram_polls import register_poll_handlers  # Fork: poll/vote store + poll notes
+        register_poll_handlers(self, app, filters, TelegramMessageHandler)
         app.add_handler(TelegramMessageHandler(filters.CONTACT, self._handle_contact_message))  # #98598
         media = filters.PHOTO | filters.VIDEO | filters.VIDEO_NOTE | filters.AUDIO | filters.VOICE | filters.Document.ALL | filters.Sticker.ALL
         app.add_handler(TelegramMessageHandler(media, self._handle_media_message))
@@ -6437,11 +6439,13 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
         return chat_topic, topic_skill
 
     def _reply_context(self, message: Message) -> tuple:
-        """``(reply_to_id, reply_to_text)`` for the replied-to message: Telegram's native partial quote
-        first, then text/caption (hidden link URLs inlined), rich echo, then the sent index."""
+        """``(reply_to_id, reply_to_text)`` for the replied-to message: a poll as ``[poll <id>: "<q>"]``, else
+        Telegram's native partial quote, then text/caption (hidden link URLs inlined), rich echo, sent index."""
         if not message.reply_to_message:
             return None, None
         reply_to_id = str(message.reply_to_message.message_id)
+        if (poll := getattr(message.reply_to_message, "poll", None)) is not None:  # Fork: name the poll for telegram_poll
+            return reply_to_id, f'[poll {poll.id}: "{poll.question}"]'
         quote = getattr(message, "quote", None)
         quote_text = expand_quote_link_entities(quote, message.reply_to_message) if quote is not None else None
         if quote_text:
@@ -6453,13 +6457,7 @@ class TelegramAdapter(TelegramContactMixin, TelegramHeldInboundMixin, TelegramRe
             try:
                 from gateway import rich_sent_store
                 reply_to_text = rich_sent_store.lookup(str(message.chat.id), reply_to_id)
-            except Exception:
-                # Extract reply context if this message is a reply. Prefer Telegram's native partial quote
-                # (message.quote, TextQuote) so a user replying to a single selected substring of a prior
-                # multi-section message doesn't get the whole replied-to message injected into the agent's
-                # context — which can cause the agent to act on unrelated actionable-looking text the user
-                # didn't quote (#22619). Fall back to the full replied-to message text / caption when no
-                # native quote is present.
+            except Exception:  # native partial quote preferred above (#22619)
                 reply_to_text = None
         if not reply_to_text:
             # The quoted body is unrecoverable: Telegram echoed nothing and the sent index has no
@@ -6702,6 +6700,8 @@ def register(ctx) -> None:
     from .dashboard_card import DASHBOARD_CARD
     from .standalone import standalone_send
     from . import gateway_env  # env -> GatewayConfig bridge (gateway.config_env)
+    from .telegram_poll_tool import register_poll_tool  # Fork: telegram_poll, Telegram turns only
+    register_poll_tool(ctx)
     ctx.register_platform(
         name="telegram", label="Telegram", adapter_factory=_build_adapter, check_fn=telegram_deps_present,
         **DASHBOARD_CARD,
