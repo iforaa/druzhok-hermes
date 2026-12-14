@@ -12,8 +12,8 @@ client did: ``isError`` becomes ``{"error": text}``, anything else ``{"result": 
 
 Every call also carries where it was made, so the host can answer only in the chat it came from: ``_origin``
 (the calling turn's session platform, chat id, chat type, thread id and user id, ``""`` when unbound) and, for
-the tools in ``TURN_TEXT_TOOLS``, ``_turn_text`` (the text of the message that opened the turn, cut at
-``TURN_TEXT_MAX`` characters; ``""`` for a voice note or outside a turn). The host ignores them elsewhere.
+the tools in ``TURN_TEXT_TOOLS``, ``_turn_text`` (the text of the message that opened the turn, its last
+``TURN_TEXT_MAX`` characters, where the user's own words are; ``""`` for a voice note or outside a turn). The host ignores them elsewhere.
 
 The host is ``OPENAI_BASE_URL`` without its ``/v1`` suffix, authenticated with ``OPENAI_API_KEY``: the same
 endpoint and tenant key the bot's model calls use.
@@ -103,7 +103,9 @@ def call_arguments(name: str, args: Any) -> dict:
         out["_origin"] = {key: str(bound_session_env(var) or "") for key, var in _ORIGIN_VARS}
         if name in TURN_TEXT_TOOLS:
             text = getattr(bound_turn_event(), "text", None)
-            out["_turn_text"] = text[:TURN_TEXT_MAX] if isinstance(text, str) else ""
+            # The adapter and the turn setup put attached documents and loaded skills IN FRONT of what the
+            # user wrote, so the user's own words are the end of the text: keep the last characters.
+            out["_turn_text"] = text[-TURN_TEXT_MAX:] if isinstance(text, str) else ""
     except Exception:  # no session machinery here: the host refuses what needs an origin
         logger.debug("cleohub: no session context for %s", name, exc_info=True)
         out["_origin"] = {key: "" for key, _ in _ORIGIN_VARS}

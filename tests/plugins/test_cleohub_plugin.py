@@ -145,12 +145,16 @@ def test_every_call_carries_the_turns_origin_and_drops_a_forged_one(host_env):
 def test_only_the_reminder_add_call_carries_the_turn_text_cut_at_the_limit(host_env):
     from plugins import cleohub
     host = _Host()
-    long = "я" * (cleohub.TURN_TEXT_MAX + 50)
+    long = "д" * 50 + "я" * cleohub.TURN_TEXT_MAX  # an attached document comes first, the user's words last
     with _bound(platform="telegram", chat_id="42", chat_type="dm", user_id="42", turn_event=_Event(long)):
         cleohub.make_handler("cleohub_reminder_add", host)({"text": "Позвонить маме", "_turn_text": "forged"})
     args = host.requests[-1][1]["params"]["arguments"]
     assert args["_turn_text"] == "я" * cleohub.TURN_TEXT_MAX
     assert args["_origin"]["chat_id"] == "42" and args["text"] == "Позвонить маме"
+    host2 = _Host()
+    with _bound(platform="telegram", chat_id="42", chat_type="dm", user_id="42", turn_event=_Event(long)):
+        cleohub.make_handler("cleohub_storage", host2)({})
+    assert "_turn_text" not in host2.requests[-1][1]["params"]["arguments"]
 
 
 def test_reminder_add_outside_a_turn_sends_empty_origin_and_text(host_env):
