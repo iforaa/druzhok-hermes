@@ -10,6 +10,11 @@ these tools until its next start. A call posts ``tools/call`` and renders the an
 client did: ``isError`` becomes ``{"error": text}``, anything else ``{"result": text}`` plus
 ``structuredContent`` when the host sent one.
 
+Every call also carries where it was made, so the host can answer only in the chat it came from: ``_origin``
+(the calling turn's session platform, chat id, chat type, thread id and user id, ``""`` when unbound) and, for
+the tools in ``TURN_TEXT_TOOLS``, ``_turn_text`` (the text of the message that opened the turn, cut at
+``TURN_TEXT_MAX`` characters; ``""`` for a voice note or outside a turn). The host ignores them elsewhere.
+
 The host is ``OPENAI_BASE_URL`` without its ``/v1`` suffix, authenticated with ``OPENAI_API_KEY``: the same
 endpoint and tenant key the bot's model calls use.
 """
@@ -32,6 +37,11 @@ LIST_TIMEOUT_S = 5.0
 LIST_TRIES = 2
 LIST_RETRY_PAUSE_S = 1.0
 CALL_TIMEOUT_S = 30.0  # every tool answers in seconds; the host bounds a song's quote at 15 s
+TURN_TEXT_TOOLS = frozenset({"cleohub_reminder_add"})
+TURN_TEXT_MAX = 8000
+_ORIGIN_VARS = (("platform", "HERMES_SESSION_PLATFORM"), ("chat_id", "HERMES_SESSION_CHAT_ID"),
+                ("chat_type", "HERMES_SESSION_CHAT_TYPE"), ("thread_id", "HERMES_SESSION_THREAD_ID"),
+                ("user_id", "HERMES_SESSION_USER_ID"))
 _ids = itertools.count(1)
 
 
@@ -82,11 +92,31 @@ def render(result: dict) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+def call_arguments(name: str, args: Any) -> dict:
+    """The model's arguments plus ``_origin`` (and ``_turn_text`` where the host needs it), read from the
+    calling turn's own session context only: a call outside a turn sends empty strings."""
+    out = dict(args) if isinstance(args, dict) else {}
+    out.pop("_origin", None)
+    out.pop("_turn_text", None)
+    try:
+        from gateway.session_context import bound_session_env, bound_turn_event
+        out["_origin"] = {key: str(bound_session_env(var) or "") for key, var in _ORIGIN_VARS}
+        if name in TURN_TEXT_TOOLS:
+            text = getattr(bound_turn_event(), "text", None)
+            out["_turn_text"] = text[:TURN_TEXT_MAX] if isinstance(text, str) else ""
+    except Exception:  # no session machinery here: the host refuses what needs an origin
+        logger.debug("cleohub: no session context for %s", name, exc_info=True)
+        out["_origin"] = {key: "" for key, _ in _ORIGIN_VARS}
+        if name in TURN_TEXT_TOOLS:
+            out["_turn_text"] = ""
+    return out
+
+
 def make_handler(name: str, post: Optional[Callable[..., Any]] = None) -> Callable[..., str]:
     def handler(args: Any, **_kw: Any) -> str:
         from tools.registry import tool_error
         try:
-            result = _rpc(post or httpx.post, "tools/call", {"name": name, "arguments": args if isinstance(args, dict) else {}},
+            result = _rpc(post or httpx.post, "tools/call", {"name": name, "arguments": call_arguments(name, args)},
                           CALL_TIMEOUT_S)
         except Exception as exc:  # a timeout, a refused call, a broken answer: the model retells it
             logger.warning("cleohub %s failed: %s", name, exc)
