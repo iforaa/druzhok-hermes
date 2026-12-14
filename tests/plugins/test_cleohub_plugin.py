@@ -107,8 +107,63 @@ def test_a_call_is_one_tools_call_and_renders_like_the_mcp_client(host_env):
     out = json.loads(cleohub.make_handler("cleohub_storage", host)({}))
     assert out == {"result": "Свободно 900 МБ", "structuredContent": {"free_mb": 900}}
     url, body, _headers, timeout = host.requests[-1]
-    assert body["method"] == "tools/call" and body["params"] == {"name": "cleohub_storage", "arguments": {}}
+    empty = {"platform": "", "chat_id": "", "chat_type": "", "thread_id": "", "user_id": ""}
+    assert body["method"] == "tools/call" and body["params"] == {"name": "cleohub_storage", "arguments": {"_origin": empty}}
     assert timeout == cleohub.CALL_TIMEOUT_S
+
+
+class _Event:
+    def __init__(self, text):
+        self.text = text
+
+
+def _bound(**kw):
+    from gateway.session_context import clear_session_vars, set_session_vars
+    import contextlib
+
+    @contextlib.contextmanager
+    def cm():
+        tokens = set_session_vars(**kw)
+        try:
+            yield
+        finally:
+            clear_session_vars(tokens)
+    return cm()
+
+
+def test_every_call_carries_the_turns_origin_and_drops_a_forged_one(host_env):
+    from plugins import cleohub
+    host = _Host()
+    with _bound(platform="telegram", chat_id="42", chat_type="dm", thread_id="7", user_id="42",
+                turn_event=_Event("напомни в 9 позвонить маме")):
+        cleohub.make_handler("cleohub_storage", host)({"_origin": {"chat_id": "1"}, "_turn_text": "x", "a": 1})
+    args = host.requests[-1][1]["params"]["arguments"]
+    assert args == {"a": 1, "_origin": {"platform": "telegram", "chat_id": "42", "chat_type": "dm", "thread_id": "7",
+                                        "user_id": "42"}}
+
+
+def test_only_the_reminder_add_call_carries_the_turn_text_cut_at_the_limit(host_env):
+    from plugins import cleohub
+    host = _Host()
+    long = "д" * 50 + "я" * cleohub.TURN_TEXT_MAX  # an attached document comes first, the user's words last
+    with _bound(platform="telegram", chat_id="42", chat_type="dm", user_id="42", turn_event=_Event(long)):
+        cleohub.make_handler("cleohub_reminder_add", host)({"text": "Позвонить маме", "_turn_text": "forged"})
+    args = host.requests[-1][1]["params"]["arguments"]
+    assert args["_turn_text"] == "я" * cleohub.TURN_TEXT_MAX
+    assert args["_origin"]["chat_id"] == "42" and args["text"] == "Позвонить маме"
+    host2 = _Host()
+    with _bound(platform="telegram", chat_id="42", chat_type="dm", user_id="42", turn_event=_Event(long)):
+        cleohub.make_handler("cleohub_storage", host2)({})
+    assert "_turn_text" not in host2.requests[-1][1]["params"]["arguments"]
+
+
+def test_reminder_add_outside_a_turn_sends_empty_origin_and_text(host_env):
+    from plugins import cleohub
+    host = _Host()
+    with _bound(platform="", chat_id=""):
+        cleohub.make_handler("cleohub_reminder_add", host)({"text": "x"})
+    args = host.requests[-1][1]["params"]["arguments"]
+    assert args["_turn_text"] == "" and set(args["_origin"].values()) == {""}
 
 
 def test_a_tool_error_and_a_failed_call_reach_the_model_as_errors(host_env):
