@@ -1054,6 +1054,10 @@ async def _start_gateway_runtime(config: Optional[GatewayConfig] = None, replace
         from gateway.run_sessions_only import apply_sessions_only
         apply_sessions_only(runner, sessions_only)
         await initialize_gateway_runtime(runner)
+        # Fork: an operator's sessions-reset request, applied before the control socket, the runtime API,
+        # runner.start() (adapters, recovery, resumes, spool replay) or cron can route a message.
+        from gateway.sessions_reset_request import apply_sessions_reset_request
+        await apply_sessions_reset_request(runner)
         # Multiplex: swap the launch-home file handlers for per-profile routers so each profile's records
         # land in its own logs/. Must run after the runner resolved (possibly None) config and setup_logging.
         # See #82936.
