@@ -1412,6 +1412,20 @@ class SessionStore(
                 self._save()
         return len(dropped)
 
+    def drop_held_route(self, session_key: str) -> bool:
+        """Fork: drop *session_key*'s held route (its platform's plugin not registered yet, so it has no live
+        entry to rotate) and persist the drop; True when one was held. A sessions reset uses it where ``/new``
+        cannot run: the conversation is then un-routed, and the plugin registering later promotes nothing."""
+        with self._lock:
+            self._ensure_loaded_locked()
+            held = getattr(self, "_unparsed_routes", None) or {}
+            if session_key in self._entries or session_key not in held:
+                return False
+            self._drop_routes_locked([session_key])
+            data, generation = self._snapshot_routing_locked()
+        self._persist_routing_data(data, generation)
+        return True
+
     def remove_by_session_id(self, session_id: str) -> int:
         """Drop every routing entry pointing at *session_id* (hard delete) and persist the drop.
 

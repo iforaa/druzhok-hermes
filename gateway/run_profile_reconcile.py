@@ -28,6 +28,7 @@ from typing import Any, Dict, Optional
 
 from gateway.run_platform_reconcile import GatewayPlatformReconcileMixin
 from gateway.run_shutdown import _log_suppressed
+from gateway.sessions_reset_request import apply_profile_sessions_reset_request
 from hermes_cli.config_backend import ConfigBackendUnavailable
 from utils import file_cache_version
 
@@ -490,6 +491,9 @@ class GatewayProfileReconcileMixin(GatewayPlatformReconcileMixin):
             logger.error("[MULTIPLEX] Profile '%s' not served: %s", name, exc)
             return f"home owned by another gateway: {exc}"
         if getattr(self, "session_authorities", None) is None:
+            # Fork: the profile's own sessions-reset request before its adapters (never raises); with
+            # authorities, serve_profile_runtime applies it before building the profile's authority.
+            await apply_profile_sessions_reset_request(self, name, home)
             return None
         try:
             await serve_profile_runtime(self, name, home)

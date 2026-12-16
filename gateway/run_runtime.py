@@ -19,6 +19,8 @@ import sys
 import threading
 import uuid
 
+from gateway.sessions_reset_request import apply_profile_sessions_reset_request
+
 logger = logging.getLogger(__name__)
 
 
@@ -498,6 +500,9 @@ async def serve_profile_runtime(runner, name, home):
         registry.remove(home)
     elif existing is not None:
         return existing
+    # Fork: the profile's own sessions-reset request, once no earlier authority of this home can still
+    # write and before its own exists: until then nothing of it is admitted, recovered or routed.
+    await apply_profile_sessions_reset_request(runner, name, home)
     authority = await _build_profile_authority(runner, name, home, register=False)
     try:
         with owner_scope(authority):
