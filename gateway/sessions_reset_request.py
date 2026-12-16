@@ -358,7 +358,8 @@ async def _apply_request(runner, home: Path, label: str, locate, scope=contextli
         if request is None:
             return
         async with scope():
-            routed, unrouted, topics, left = await _apply(runner, locate(), request)
+            # A first open of a profile's store runs its schema setup: off the loop (the scope goes along).
+            routed, unrouted, topics, left = await _apply(runner, await asyncio.to_thread(locate), request)
     except (Exception, ConfigBackendUnavailable):  # health: allow BLE001 -- a failed reset must never block the bot; the next start retries
         logger.warning("sessions reset%s failed; request file kept for the next start", label, exc_info=True)
         return
@@ -378,9 +379,10 @@ async def _apply_request(runner, home: Path, label: str, locate, scope=contextli
 
 async def apply_profile_sessions_reset_request(runner, name: str, home) -> None:
     """Apply the ``sessions-reset.request`` in served profile *name*'s *home* on a multiplexed gateway, before
-    anything of it can route a message: at boot before ``runner.start()``, on a hot serve once its home is
-    reserved and before its authority is built (``_serve_profile_runtime``). It runs in the profile's runtime
-    scope, as its messages do. Never raises."""
+    anything of it can route a message: at boot before ``runner.start()``; on a hot serve once its home is
+    reserved and no earlier authority of it can still write, before its own is built (``serve_profile_runtime``,
+    or ``_serve_profile_runtime`` on a runner without authorities). It runs in the profile's runtime scope, as
+    its messages do. Never raises."""
     from gateway.run import _async_profile_runtime_scope
     home = Path(home)
     await _apply_request(runner, home, f" for profile '{name}'", lambda: _profile_location(runner, name, home),

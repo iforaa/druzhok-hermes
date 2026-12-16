@@ -295,16 +295,42 @@ async def test_hot_serve_resets_before_the_profile_authority_exists(shard, monke
     shard.config._runtime_profile_homes = (("default", shard.root),)
     runner = _serving_runner(shard, [])
     runner.session_authorities = MagicMock()
+    runner.session_authorities.for_home.return_value = None
     seen = []
 
-    async def build(_runner, name, home):
+    async def build(_runner, name, home, *, register):
         seen.append(((home / REQUEST_FILE).exists(), shard.store.peek_session_id(_key(name))))
+        raise RuntimeError("stop after the authority build was reached")
 
-    monkeypatch.setattr("gateway.run_runtime.serve_profile_runtime", build)
+    monkeypatch.setattr("gateway.run_runtime._build_profile_authority", build)
     await runner._apply_profile_changes({}, ["alpha"], [], [], reason="test", live={"alpha": shard.homes["alpha"]})
 
     assert seen and seen[0][0] is False and seen[0][1] != alpha
     assert not request.exists()
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_release_reservations")
+async def test_a_serve_refused_while_an_earlier_authority_still_writes_leaves_the_request(shard, monkeypatch):
+    """A turn of the profile's previous authority outlived its Stop: the serve is refused and the reset waits."""
+    alpha = _routed(shard, "alpha")
+    request = _request(shard.homes["alpha"])
+    shard.config._runtime_profile_homes = (("default", shard.root),)
+    started = []
+    runner = _serving_runner(shard, started)
+    runner.session_authorities = MagicMock()
+    runner.session_authorities.for_home.return_value = SimpleNamespace(retiring=True)
+
+    async def still_writing(_authority, timeout=None):
+        return False
+
+    monkeypatch.setattr("gateway.run_runtime._retire_profile_authority", still_writing)
+    result = await runner._apply_profile_changes({}, ["alpha"], [], [], reason="test",
+                                                 live={"alpha": shard.homes["alpha"]})
+
+    assert result["parked"] == ["alpha"] and not started
+    assert request.exists()
+    assert shard.store.peek_session_id(_key("alpha")) == alpha
 
 
 def _unregister(value):
