@@ -1309,6 +1309,19 @@ wrapped. Takes effect on the next gateway start. The guard is process-wide, so
 under multiplexing only the launching agent's `config.yaml` sets it; a
 secondary agent's value is ignored.
 
+## Gateway Boot Settle
+
+After the messaging adapters connect, the gateway waits a moment before its boot sends (restart
+notice, home-channel notice, redelivered replies); it helps Discord thread deliveries:
+
+```yaml
+gateway:
+  boot_settle_seconds: 1.0   # default; 0 skips the pause, at most 10
+```
+
+A host that runs only Telegram can set `0`: the gateway is ready, and answers the first message,
+about a second sooner. A value that is not a number reads as the default.
+
 ## Gateway Restart Drain
 
 When the gateway stops or restarts (SIGTERM, `hermes update`, `hermes gateway stop`, or the final

@@ -43,6 +43,27 @@ logger = logging.getLogger("gateway.run")
 _HANDOFF_SHARED_CHAT_TYPES = frozenset({"group", "channel", "forum", "room", "supergroup", "thread"})
 
 
+_BOOT_SETTLE_DEFAULT_S = 1.0
+_BOOT_SETTLE_MAX_S = 10.0
+
+
+def boot_settle_seconds() -> float:
+    """Fork: ``gateway.boot_settle_seconds`` (default 1.0, 0 to 10): the pause after the adapters
+    connect and before boot sends. Upstream's fixed 1 s helps Discord thread deliveries; a host that
+    runs Telegram alone (druzhok) sets 0. Unreadable or not a number: the default."""
+    try:
+        from hermes_cli.config import cfg_get, load_config_readonly
+        raw = cfg_get(load_config_readonly(), "gateway", "boot_settle_seconds", default=_BOOT_SETTLE_DEFAULT_S)
+        if isinstance(raw, bool):
+            return _BOOT_SETTLE_DEFAULT_S
+        value = float(raw)
+    except Exception:
+        return _BOOT_SETTLE_DEFAULT_S
+    if value != value:  # NaN
+        return _BOOT_SETTLE_DEFAULT_S
+    return min(max(value, 0.0), _BOOT_SETTLE_MAX_S)
+
+
 def recover_left_core_in(home: Path, *, hydrate_secrets: bool = True) -> list[str]:
     """Install the catalog plugin of every feature that left core (Home Assistant) *home* uses, and every
     catalog platform plugin whose credentials *home* has (:mod:`hermes_cli.catalog_platforms`), in *home*'s
@@ -56,6 +77,9 @@ def recover_left_core_in(home: Path, *, hydrate_secrets: bool = True) -> list[st
     from hermes_cli.left_core_migration import defer_startup_notice, recover_at_startup
     from hermes_cli.plugin_catalog import catalog_pass
     with catalog_pass(), _profile_runtime_scope(Path(home), hydrate_secrets=hydrate_secrets):
+        from hermes_cli.plugin_catalog import catalog_recovery_enabled
+        if not catalog_recovery_enabled():  # read in *home*'s scope: a served profile's own config
+            return []
         return recover_at_startup(gateway_start=True) + recover_in(Path(home), report=defer_startup_notice)
 
 
@@ -1569,8 +1593,11 @@ class GatewayStartupMixin:
         from gateway.shutdown_flush import recover_gateway_pending
         await self._start_post_connect_services(connected_count)
         # Let fresh adapters settle before lifecycle sends (helps Discord thread deliveries).
+        # Fork: gateway.boot_settle_seconds (default 1.0) sets it; 0 skips it.
         if connected_count > 0:
-            await asyncio.sleep(1.0)
+            settle = boot_settle_seconds()
+            if settle > 0:
+                await asyncio.sleep(settle)
         # Before _send_restart_notification() unlinks the marker: did we boot from a chat /restart?
         # One-shot signal for _is_stale_restart_redelivery.
         if _restart_notification_pending():

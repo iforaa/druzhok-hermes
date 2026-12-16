@@ -176,6 +176,20 @@ class PluginCatalogEntry:
         }
 
 
+def catalog_recovery_enabled() -> bool:
+    """Fork: ``plugins.catalog_recovery: false`` turns off the unattended catalog plugin recovery: the
+    gateway start's (left-core features, catalog platforms with credentials, and its parse of the whole
+    in-tree catalog, ~3,000 files) and an agent build's left-core retry. For hosts whose bots cannot
+    download plugins (druzhok). Read from the active home's raw config.yaml; absent or anything but
+    ``false``: on, as upstream. ``hermes plugins`` commands, and a terminal's own recovery, do not read it."""
+    try:
+        from hermes_cli.config import cfg_get, load_config_readonly
+        return cfg_get(load_config_readonly(), "plugins", "catalog_recovery", default=True) is not False
+    except Exception:
+        logger.debug("plugins.catalog_recovery unreadable; catalog recovery stays on", exc_info=True)
+        return True
+
+
 def get_catalog_dir() -> Path:
     """The ``plugin-catalog/`` directory shipped with this checkout."""
     return Path(project_root_str()) / "plugin-catalog"

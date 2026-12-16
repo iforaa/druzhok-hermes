@@ -634,6 +634,11 @@ def recover_at_startup(*, say: Optional[Callable[[str], None]] = None, gateway_s
         # A frozen safe/ignore-user-config worker never reads the profile's config.yaml and never
         # installs customizations; the owner process runs this migration for the home.
         return []
+    if say is None:
+        # Fork: unattended (gateway start, an agent build in a turn) and the home says no catalog recovery.
+        from hermes_cli.plugin_catalog import catalog_recovery_enabled
+        if not catalog_recovery_enabled():
+            return []
     from hermes_constants import get_hermes_home, hermes_home_key
 
     home = Path(get_hermes_home())

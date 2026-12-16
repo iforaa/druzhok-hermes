@@ -1674,6 +1674,10 @@ DEFAULT_CONFIG: dict[str, Any] = {
         # explicit: `hermes plugins update <name>`, or auto_apply below (catalog and tracked git
         # plugins, scan-gated by that same pipeline).
         "auto_update_check_hours": 24,
+        # Fork: false turns off the catalog plugin recovery the gateway runs at start (left-core features,
+        # catalog platforms whose credentials a home has), and its parse of the in-tree catalog. For hosts
+        # whose bots cannot install plugins (druzhok). `hermes plugins` commands are unaffected.
+        "catalog_recovery": True,
         # Opt-in unattended apply (`hermes plugins auto-update on`, Desktop's Plugins tab): catalog +
         # tracked git plugins, same scan/consent pipeline as the manual update (never a widened pin).
         "auto_apply": False,
@@ -2058,6 +2062,8 @@ DEFAULT_CONFIG: dict[str, Any] = {
     },
     "gateway": {  # Gateway settings (messaging platforms: Telegram, Discord, Slack, ...).
         "unmanaged_idle_exit_seconds": 600,  # client-auto-started gateway only; 0 disables
+        # Fork: pause after the adapters connect, before boot sends (helps Discord threads); 0 to 10, 0 skips.
+        "boot_settle_seconds": 1.0,
         # Seconds a SIGTERM-interrupted agent unwinds before teardown (short: service stop budgets).
         "signal_interrupt_grace_timeout": 1,
         "service_install_choice": None,  # null | install | decline; never authorizes ordinary launch installation.
