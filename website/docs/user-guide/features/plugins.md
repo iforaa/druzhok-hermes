@@ -852,6 +852,13 @@ last update check found a newer commit. The gateway runs that check every
 `plugins.auto_update_check_hours` (default 24), and `hermes plugins check-updates`
 runs it on demand.
 
+At start the gateway also installs the catalog plugin of any feature that left core and of any
+catalog platform whose credentials the profile has, which means reading the whole plugin catalog
+first. A host whose gateways never install plugins (no network, plugins provisioned another way)
+can turn that off with `plugins.catalog_recovery: false`; it saves the catalog read on every start.
+The same switch stops the retry an agent makes when it is built for a message. Each profile reads its
+own value. `hermes plugins` commands, and the recovery a terminal session runs, work as before.
+
 On `hermes plugins update`, a dangerous verdict on the updated tree
 disables the plugin until you review the findings and re-enable it. A
 dangerous block names the critical findings that caused it (e.g.
