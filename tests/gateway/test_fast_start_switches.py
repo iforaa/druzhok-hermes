@@ -1,4 +1,4 @@
-"""Fork start-time switches for hosts that wake bots often (druzhok).
+"""Fork start-time switches for hosts that wake bots often.
 
 ``plugins.catalog_recovery: false`` skips the start-time catalog plugin recovery and its parse of the
 in-tree catalog; ``gateway.boot_settle_seconds`` sets the pause after the adapters connect (upstream's

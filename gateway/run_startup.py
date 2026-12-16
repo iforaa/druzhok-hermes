@@ -50,7 +50,7 @@ _BOOT_SETTLE_MAX_S = 10.0
 def boot_settle_seconds() -> float:
     """Fork: ``gateway.boot_settle_seconds`` (default 1.0, 0 to 10): the pause after the adapters
     connect and before boot sends. Upstream's fixed 1 s helps Discord thread deliveries; a host that
-    runs Telegram alone (druzhok) sets 0. Unreadable or not a number: the default."""
+    runs Telegram alone may set 0. Unreadable or not a number: the default."""
     try:
         from hermes_cli.config import cfg_get, load_config_readonly
         raw = cfg_get(load_config_readonly(), "gateway", "boot_settle_seconds", default=_BOOT_SETTLE_DEFAULT_S)

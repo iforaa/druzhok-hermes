@@ -1676,7 +1676,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "auto_update_check_hours": 24,
         # Fork: false turns off the catalog plugin recovery the gateway runs at start (left-core features,
         # catalog platforms whose credentials a home has), and its parse of the in-tree catalog. For hosts
-        # whose bots cannot install plugins (druzhok). `hermes plugins` commands are unaffected.
+        # whose bots cannot install plugins. `hermes plugins` commands are unaffected.
         "catalog_recovery": True,
         # Opt-in unattended apply (`hermes plugins auto-update on`, Desktop's Plugins tab): catalog +
         # tracked git plugins, same scan/consent pipeline as the manual update (never a widened pin).
