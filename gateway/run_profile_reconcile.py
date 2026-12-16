@@ -28,6 +28,7 @@ from typing import Any, Dict, Optional
 
 from gateway.run_platform_reconcile import GatewayPlatformReconcileMixin
 from gateway.run_shutdown import _log_suppressed
+from gateway.sessions_reset_request import apply_profile_sessions_reset_request
 from hermes_cli.config_backend import ConfigBackendUnavailable
 from utils import file_cache_version
 
@@ -324,6 +325,8 @@ class GatewayProfileReconcileMixin(GatewayPlatformReconcileMixin):
                 continue
             unpark_profile(self, name)
             current[name] = live[name]
+            # Fork: the profile's own sessions-reset request, before any of its adapters can route a message.
+            await apply_profile_sessions_reset_request(self, name, live[name])
         claimed = self._live_resource_claims(active)
         transient_failed = set()
         config_parked = set()

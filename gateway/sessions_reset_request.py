@@ -8,6 +8,12 @@ of that age loses its recoverability, and DM-topic bindings follow. Only convers
 the request time are touched, so a retry never ends one the user began after it. The file goes only
 after a read of ``state.db`` itself shows nothing of that age is left to resume; on any failure it stays
 and the next start retries. Plugin reset hooks and ``/new``'s end-of-session messages are not fired.
+
+Fork: on a multiplexed gateway each served named profile carries its own request in its own home and applies
+it before its adapters connect, at boot and on every hot serve (``apply_profile_sessions_reset_request``). The
+contract is this one; only where things live differs (``Location``): the profile's routes are rows of the
+launch ``state.db`` under the launch routing scope, keyed in the profile's namespace, while its session rows
+and DM-topic bindings are in its own ``state.db``. A request in a multiplexed launch home is not applied.
 """
 from __future__ import annotations
 
@@ -20,7 +26,7 @@ import stat
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional
 
 logger = logging.getLogger(__name__)
 
@@ -46,13 +52,15 @@ _ROUTE_PLATFORM_SQL = "CASE WHEN json_valid(r.entry_json) THEN json_extract(r.en
 # Local chats (CLI, TUI, Desktop, ACP, one-shot runs) and automation rows (cron, kanban, subagents) are not
 # messaging conversations: they live by their own receipts and lifecycles, whatever key their row carries.
 _NOT_CONVERSATION_SOURCES = ("local", "cron", "kanban", "subagent")
-_ROUTES_SQL = f"""SELECT r.session_key, {_ROUTE_SID_SQL} AS sid FROM gateway_routing r
-    WHERE r.scope = :scope AND COALESCE({_ROUTE_PLATFORM_SQL}, '') != 'local'"""
+# ``:namespace`` is a route-key prefix: '' takes every route of the scope.
+_IN_NAMESPACE_SQL = "substr(r.session_key, 1, length(:namespace)) = :namespace"
+_ROUTES_SQL = f"""SELECT r.session_key, {_ROUTE_SID_SQL} AS sid, COALESCE({_ROUTE_PLATFORM_SQL}, '') = 'local'
+    FROM gateway_routing r WHERE r.scope = :scope AND {_IN_NAMESPACE_SQL}"""
 _UNROUTED_SQL = f"""SELECT s.id FROM sessions s
     WHERE (s.session_key IS NOT NULL OR (s.chat_id IS NOT NULL AND s.chat_type IS NOT NULL))
       AND COALESCE(s.source, '') NOT IN (SELECT value FROM json_each(:not_conversations))
       AND {_RECOVERABLE_SQL} AND NOT {_FENCED_SQL}
-      AND NOT EXISTS (SELECT 1 FROM gateway_routing r WHERE r.scope = :scope AND {_ROUTE_SID_SQL} = s.id)"""
+      AND s.id NOT IN (SELECT value FROM json_each(:routed))"""
 # A compression continuation carries its ancestors' context: a conversation began at its root's start.
 # The walk stops where get_compression_lineage stops: a branch, delegate, reset or tool child of this very
 # parent is its own start. A continuation copies its parent's config, so a marker naming an older row is
@@ -104,6 +112,20 @@ class Leftovers:
         return not (self.routes or self.unrouted or self.topics)
 
 
+@dataclass(frozen=True)
+class Location:
+    """Where one home's conversations live. Standalone all of it is the home's own ``state.db`` and every
+    route of its scope; for a served profile the routes are the launch store's, in its namespace."""
+    rows: Any  # storage handle on ``rows_db``: session rows and DM-topic bindings
+    rows_db: Path
+    routing_db: Path
+    routing_scope: str
+    namespace: str  # route-key prefix of this home's routes; '' = every route of the scope
+
+    def owns(self, session_key: str) -> bool:
+        return session_key.startswith(self.namespace)
+
+
 def read_request(home: Path) -> Optional[ResetRequest]:
     """The pending request in *home*, or None. A link or non-regular file is logged and ignored; empty or
     unreadable content dates the request by the file's mtime."""
@@ -138,31 +160,46 @@ def _remove_request(request: ResetRequest) -> bool:
     return True
 
 
-def read_leftovers(db_path: Path, routing_scope: str, requested_at: float) -> Leftovers:
-    """Read ``state.db`` itself (never the in-memory index or the sessions.json mirror): the routes,
-    recoverable un-routed rows and topic bindings whose conversation began before *requested_at*."""
+def _read_only(db_path: Path):
     from hermes_cli.sqlite_safe_read import connect_tracked
+    from sqlite_support import read_only_db_uri
+    return contextlib.closing(connect_tracked(read_only_db_uri(db_path), uri=True, timeout=30.0,
+                                              tracking_path=db_path))
+
+
+def _tables(conn) -> set:
+    return {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+
+def read_leftovers(where: Location, requested_at: float) -> Leftovers:
+    """Read ``state.db`` itself (never the in-memory index or the sessions.json mirror): the routes,
+    recoverable un-routed rows and topic bindings whose conversation began before *requested_at*. Routes
+    come from ``where.routing_db``; rows, bindings and every start time from ``where.rows_db``."""
     from persistence.conversation.sessions import RECOVERABLE_END_REASONS
     from persistence.authority.vocabulary import LEGACY_LOCAL_SOURCES
     from persistence.gateway.routing import PEER_RESET_END_REASONS
-    from sqlite_support import read_only_db_uri
-    if not db_path.exists():
+    if not where.rows_db.exists():
         return Leftovers((), (), ())
-    with contextlib.closing(connect_tracked(read_only_db_uri(db_path), uri=True, timeout=30.0,
-                                            tracking_path=db_path)) as conn:
-        tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+    routes, routed, has_routing = [], set(), False
+    if where.routing_db.exists():
+        with _read_only(where.routing_db) as conn:
+            if "gateway_routing" in _tables(conn):
+                has_routing = True
+                for key, sid, local in conn.execute(
+                        _ROUTES_SQL, {"scope": where.routing_scope, "namespace": where.namespace}):
+                    if sid:
+                        routed.add(sid)
+                        if not local:
+                            routes.append((key, sid))
+    with _read_only(where.rows_db) as conn:
+        tables = _tables(conn)
         if "sessions" not in tables:
             return Leftovers((), (), ())
-        routes = []
-        if "gateway_routing" in tables:
-            routes = [(key, sid) for key, sid in conn.execute(_ROUTES_SQL, {"scope": routing_scope}) if sid]
-            unrouted = [row[0] for row in conn.execute(_UNROUTED_SQL, {
-                "scope": routing_scope,
-                "not_conversations": json.dumps(sorted({*LEGACY_LOCAL_SOURCES, *_NOT_CONVERSATION_SOURCES})),
-                "recoverable": json.dumps(sorted(RECOVERABLE_END_REASONS)),
-                "resets": json.dumps(sorted(PEER_RESET_END_REASONS))})]
-        else:
-            unrouted = []
+        unrouted = [row[0] for row in conn.execute(_UNROUTED_SQL, {
+            "routed": json.dumps(sorted(routed)),
+            "not_conversations": json.dumps(sorted({*LEGACY_LOCAL_SOURCES, *_NOT_CONVERSATION_SOURCES})),
+            "recoverable": json.dumps(sorted(RECOVERABLE_END_REASONS)),
+            "resets": json.dumps(sorted(PEER_RESET_END_REASONS))})] if has_routing else []
         topics = ([TopicBinding(*(str(v or "") for v in row)) for row in conn.execute(_TOPICS_SQL)]
                   if _TOPIC_TABLE in tables else [])
         ids = {sid for _key, sid in routes} | set(unrouted) | {b.session_id for b in topics}
@@ -179,8 +216,9 @@ def read_leftovers(db_path: Path, routing_scope: str, requested_at: float) -> Le
 
 async def _rotate_route(runner, session_key: str, old_session_id: str) -> None:
     """The store side of ``/new`` for one route (``_handle_reset_command``), with its route-wake move under
-    the same owner lock. Nothing runs yet, so there is no agent, turn or reply to settle. At boot the old
-    owner is not yet published on the authority (native recovery does that after the adapters connect),
+    the same owner lock. Nothing runs yet, so there is no agent, turn or reply to settle. Before the adapters
+    connect (boot, or a profile's serve) the old owner is not yet published on the authority (native
+    recovery does that after they connect),
     so ``move_route_wakes`` finds no live owner and a wake queued on the old conversation stays there."""
     from agent.subagents.background import interrupt_for_session
     from gateway.session_automation import move_route_wakes, route_owner_lock
@@ -193,12 +231,9 @@ async def _rotate_route(runner, session_key: str, old_session_id: str) -> None:
 def topic_tables_predate_profiles(db_path: Path) -> bool:
     """Whether ``state.db`` still holds a pre-v3 topic binding table (no ``profile_name``), which the
     routing repository migrates on its first topic read (``apply_telegram_topic_migration``)."""
-    from hermes_cli.sqlite_safe_read import connect_tracked
-    from sqlite_support import read_only_db_uri
     if not db_path.exists():
         return False
-    with contextlib.closing(connect_tracked(read_only_db_uri(db_path), uri=True, timeout=30.0,
-                                            tracking_path=db_path)) as conn:
+    with _read_only(db_path) as conn:
         columns = {row[1] for row in conn.execute(f"PRAGMA table_info('{_TOPIC_TABLE}')")}
     return bool(columns) and "profile_name" not in columns
 
@@ -206,10 +241,7 @@ def topic_tables_predate_profiles(db_path: Path) -> bool:
 def topic_mode(db_path: Path, profile_name: str, chat_id: str) -> Optional[tuple]:
     """The enabled topic-mode row of the chat as ``(user_id, has_topics_enabled,
     allows_users_to_create_topics)``, or None."""
-    from hermes_cli.sqlite_safe_read import connect_tracked
-    from sqlite_support import read_only_db_uri
-    with contextlib.closing(connect_tracked(read_only_db_uri(db_path), uri=True, timeout=30.0,
-                                            tracking_path=db_path)) as conn:
+    with _read_only(db_path) as conn:
         return conn.execute(_TOPIC_MODE_SQL, (profile_name, chat_id)).fetchone()
 
 
@@ -236,13 +268,15 @@ async def _each(label: str, items, step) -> None:
             logger.warning("sessions reset: %s step failed", label, exc_info=True)
 
 
-def _fix_topic(runner, persistence, db_path: Path, binding: TopicBinding) -> None:
+def _fix_topic(runner, where: Location, binding: TopicBinding) -> None:
     """Point a topic at its route's fresh session, as ``/new`` inside the topic does. A topic whose key has
-    no route left (pruned when idle, or bound by ``/topic <id>``) loses its binding, so the binding heal
-    cannot switch it back to the ended session; dropping a chat's last binding also switches its topic
-    mode off, so the mode is put back as it was. A route still on the bound session (its rotation
-    failed) keeps the binding for the next start."""
-    entry = runner.session_store.lookup_by_session_key(binding.session_key)
+    no route of this home left (pruned when idle, bound by ``/topic <id>``, or a key from another
+    namespace) loses its binding, so the binding heal cannot switch it back to the ended session; dropping
+    a chat's last binding also switches its topic mode off, so the mode is put back as it was. A route still
+    on the bound session (its rotation failed) keeps the binding for the next start."""
+    persistence, db_path = where.rows, where.rows_db
+    entry = (runner.session_store.lookup_by_session_key(binding.session_key)
+             if where.owns(binding.session_key) else None)
     if entry is not None:
         if entry.session_id != binding.session_id:
             persistence.routing.bind_topic(
@@ -261,59 +295,111 @@ def _fix_topic(runner, persistence, db_path: Path, binding: TopicBinding) -> Non
             allows_users_to_create_topics=None if allows_creation is None else bool(allows_creation))
 
 
-async def _apply(runner, request: ResetRequest) -> tuple[int, int, int, Leftovers]:
+def _home_location(runner) -> Location:
+    """A standalone gateway: everything in its own ``state.db``, every route of its scope."""
     from persistence_assembly import store_location
     store = runner.session_store
     persistence = store.persistence
     if persistence is None:
         raise RuntimeError("the session store has no storage handle")
-    db_path, scope = store_location(persistence.scope), store._routing_scope()
+    db_path = store_location(persistence.scope)
     if db_path is None:
         raise RuntimeError("the session store keeps no state.db to verify the reset against")
+    return Location(persistence, db_path, db_path, store._routing_scope(), "")
+
+
+def _profile_location(runner, name: str, home: Path) -> Location:
+    """A served profile: routes in the launch store's ``state.db`` under the launch routing scope, keyed
+    in the profile's namespace; session rows and DM-topic bindings in the profile's own ``state.db``."""
+    from gateway.session import _session_key_namespace
+    from persistence_assembly import store_location
+    store = runner.session_store
+    routing = store._routing_persistence
+    own = store._open_persistence_for_active_scope(home=home)
+    if routing is None or own is None:
+        raise RuntimeError("the routing store or the profile's own store is not open")
+    routing_db, rows_db = store_location(routing.scope), store_location(own.scope)
+    if routing_db is None or rows_db is None:
+        raise RuntimeError("no state.db to verify the reset against")
+    return Location(own, rows_db, routing_db, store._routing_scope(), _session_key_namespace(name) + ":")
+
+
+async def _apply(runner, where: Location, request: ResetRequest) -> tuple[int, int, int, Leftovers]:
     # Nothing began after now; a future-dated request (clock skew) would otherwise count the sessions
     # this reset opens as old ones, and every start would rotate them again.
     cutoff = min(request.requested_at, time.time())
-    if await asyncio.to_thread(topic_tables_predate_profiles, db_path):
-        await asyncio.to_thread(persistence.routing.prepare_topic_storage)
+    if await asyncio.to_thread(topic_tables_predate_profiles, where.rows_db):
+        await asyncio.to_thread(where.rows.routing.prepare_topic_storage)
 
     async def leftovers() -> Leftovers:
-        return await asyncio.to_thread(read_leftovers, db_path, scope, cutoff)
+        return await asyncio.to_thread(read_leftovers, where, cutoff)
 
     found = await leftovers()
     await _each("route", found.routes, lambda route: _rotate_route(runner, *route))
     found_unrouted = await leftovers()
     await _each("un-routed row", found_unrouted.unrouted,
-                lambda sid: asyncio.to_thread(_end_unrouted, persistence, sid))
+                lambda sid: asyncio.to_thread(_end_unrouted, where.rows, sid))
     found_topics = await leftovers()
     await _each("topic", found_topics.topics,
-                lambda binding: asyncio.to_thread(_fix_topic, runner, persistence, db_path, binding))
+                lambda binding: asyncio.to_thread(_fix_topic, runner, where, binding))
     return (len(found.routes), len(found_unrouted.unrouted), len(found_topics.topics), await leftovers())
+
+
+async def _apply_request(runner, home: Path, label: str, locate, scope=contextlib.nullcontext) -> None:
+    """Apply the pending request in *home*, if any, to the conversations *locate* () finds, inside
+    *scope* (). Never raises: a failure is logged and the file kept for the next start."""
+    from hermes_cli.config_backend import ConfigBackendUnavailable
+    try:
+        request = await asyncio.to_thread(read_request, home)
+        if request is None:
+            return
+        async with scope():
+            routed, unrouted, topics, left = await _apply(runner, locate(), request)
+    except (Exception, ConfigBackendUnavailable):  # health: allow BLE001 -- a failed reset must never block the bot; the next start retries
+        logger.warning("sessions reset%s failed; request file kept for the next start", label, exc_info=True)
+        return
+    if not left.empty:
+        logger.warning("sessions reset%s incomplete (state.db still holds routed=%d unrouted=%d topics=%d); "
+                       "request file kept for the next start",
+                       label, len(left.routes), len(left.unrouted), len(left.topics))
+        return
+    try:
+        removed = await asyncio.to_thread(_remove_request, request)
+    except OSError:
+        logger.warning("sessions reset%s applied but the request file could not be removed", label, exc_info=True)
+        return
+    logger.info("sessions reset%s: routed=%d unrouted=%d topics=%d%s", label, routed, unrouted, topics,
+                "" if removed else " (a newer request arrived meanwhile; kept)")
+
+
+async def apply_profile_sessions_reset_request(runner, name: str, home) -> None:
+    """Apply the ``sessions-reset.request`` in served profile *name*'s *home* on a multiplexed gateway:
+    after its session authority exists and before its adapters connect, at boot and on every hot serve.
+    It runs in the profile's runtime scope, as its messages do, so the rotation reaches its authority.
+    Never raises."""
+    from gateway.run import _async_profile_runtime_scope
+    home = Path(home)
+    await _apply_request(runner, home, f" for profile '{name}'", lambda: _profile_location(runner, name, home),
+                         lambda: _async_profile_runtime_scope(home))
 
 
 async def apply_sessions_reset_request(runner) -> None:
     """Apply a pending ``sessions-reset.request`` of this gateway's home. Call once at boot, after the
     session authority exists and before the control socket, runtime API or any adapter can route a
-    message. Never raises: a failure is logged and the file kept for the next start."""
+    message. Multiplexed, every reserved named profile applies its own instead. Never raises: a failure
+    is logged and the file kept for the next start."""
     from hermes_constants import get_hermes_home
+    if not getattr(runner.config, "multiplex_profiles", False):
+        await _apply_request(runner, Path(get_hermes_home()), "", lambda: _home_location(runner))
+        return
     try:
-        request = await asyncio.to_thread(read_request, Path(get_hermes_home()))
-        if request is None:
-            return
-        if getattr(runner.config, "multiplex_profiles", False):
-            logger.warning("sessions reset: not applied on a multiplexed gateway; request file kept")
-            return
-        routed, unrouted, topics, left = await _apply(runner, request)
+        from gateway.run_runtime import reserved_profile_homes
+        homes = reserved_profile_homes(runner)
+        pending = await asyncio.to_thread(read_request, homes[0][1]) is not None
     except Exception:  # health: allow BLE001 -- a failed reset must never block the bot; the next start retries
-        logger.warning("sessions reset failed; request file kept for the next start", exc_info=True)
+        logger.warning("sessions reset failed; request files kept for the next start", exc_info=True)
         return
-    if not left.empty:
-        logger.warning("sessions reset incomplete (state.db still holds routed=%d unrouted=%d topics=%d); "
-                       "request file kept for the next start", len(left.routes), len(left.unrouted), len(left.topics))
-        return
-    try:
-        removed = await asyncio.to_thread(_remove_request, request)
-    except OSError:
-        logger.warning("sessions reset applied but the request file could not be removed", exc_info=True)
-        return
-    logger.info("sessions reset: routed=%d unrouted=%d topics=%d%s", routed, unrouted, topics,
-                "" if removed else " (a newer request arrived meanwhile; kept)")
+    for name, home in homes[1:]:
+        await apply_profile_sessions_reset_request(runner, name, home)
+    if pending:
+        logger.warning("sessions reset: not applied on a multiplexed gateway's launch home; request file kept")
