@@ -224,7 +224,11 @@ async def _rotate_route(runner, session_key: str, old_session_id: str) -> None:
     from gateway.session_automation import move_route_wakes, route_owner_lock
     interrupt_for_session(session_key=session_key, reason="session_reset", parent_session_id=old_session_id)
     async with route_owner_lock(runner, old_session_id):
-        await runner.async_session_store.reset_session(session_key)
+        if await runner.async_session_store.reset_session(session_key) is None:
+            # Held until its platform's plugin registers (a profile's own catalog platform, discovered when
+            # its adapters start): no entry to rotate, so the route goes and the next pass ends its row.
+            await asyncio.to_thread(runner.session_store.drop_held_route, session_key)
+            return
         await move_route_wakes(runner, session_key, old_session_id)
 
 
@@ -373,10 +377,10 @@ async def _apply_request(runner, home: Path, label: str, locate, scope=contextli
 
 
 async def apply_profile_sessions_reset_request(runner, name: str, home) -> None:
-    """Apply the ``sessions-reset.request`` in served profile *name*'s *home* on a multiplexed gateway:
-    after its session authority exists and before its adapters connect, at boot and on every hot serve.
-    It runs in the profile's runtime scope, as its messages do, so the rotation reaches its authority.
-    Never raises."""
+    """Apply the ``sessions-reset.request`` in served profile *name*'s *home* on a multiplexed gateway, before
+    anything of it can route a message: at boot before ``runner.start()``, on a hot serve once its home is
+    reserved and before its authority is built (``_serve_profile_runtime``). It runs in the profile's runtime
+    scope, as its messages do. Never raises."""
     from gateway.run import _async_profile_runtime_scope
     home = Path(home)
     await _apply_request(runner, home, f" for profile '{name}'", lambda: _profile_location(runner, name, home),

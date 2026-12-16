@@ -284,3 +284,73 @@ async def test_a_failing_reset_keeps_the_request_and_the_profile_is_still_served
     assert request.exists()
     assert shard.store.peek_session_id(_key("alpha")) == alpha
     assert any("for profile 'alpha' failed" in r.getMessage() for r in caplog.records)
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("_release_reservations")
+async def test_hot_serve_resets_before_the_profile_authority_exists(shard, monkeypatch):
+    """Nothing of the profile is admitted, recovered or published while its old conversations still route."""
+    alpha = _routed(shard, "alpha")
+    request = _request(shard.homes["alpha"])
+    shard.config._runtime_profile_homes = (("default", shard.root),)
+    runner = _serving_runner(shard, [])
+    runner.session_authorities = MagicMock()
+    seen = []
+
+    async def build(_runner, name, home):
+        seen.append(((home / REQUEST_FILE).exists(), shard.store.peek_session_id(_key(name))))
+
+    monkeypatch.setattr("gateway.run_runtime.serve_profile_runtime", build)
+    await runner._apply_profile_changes({}, ["alpha"], [], [], reason="test", live={"alpha": shard.homes["alpha"]})
+
+    assert seen and seen[0][0] is False and seen[0][1] != alpha
+    assert not request.exists()
+
+
+def _unregister(value):
+    member = Platform._value2member_map_.pop(value, None)
+    if member is not None:
+        Platform._member_map_.pop(member._name_, None)
+
+
+@pytest.mark.asyncio
+async def test_a_route_held_for_a_profile_only_platform_does_not_survive_the_reset(shard):
+    """The profile's own catalog platform registers when its adapters start, after the reset: its route is
+    held, cannot rotate, and must not come back on the old conversation once the plugin registers."""
+    Platform._add_pseudo_member("yuanbao")
+    try:
+        source = SessionSource(platform=Platform("yuanbao"), chat_id="U1", chat_type="dm", profile="alpha")
+        old = shard.store.get_or_create_session(source)
+        seed_messages(_own(shard, "alpha"), old.session_id, {"role": "user", "content": "pear"})
+        _unregister("yuanbao")
+        shard.store.close_all_db_handles()
+        shard.store = SessionStore(sessions_dir=shard.root / "sessions", config=shard.config)  # the restart
+        assert shard.store.lookup_by_session_key(old.session_key) is None  # held, not live
+        request = _request(shard.homes["alpha"])
+
+        await apply_profile_sessions_reset_request(_runner(shard), "alpha", shard.homes["alpha"])
+
+        assert not request.exists()
+        assert session_row(_own(shard, "alpha"), old.session_id)["end_reason"] == "session_reset"
+        Platform._add_pseudo_member("yuanbao")  # the profile's plugin registers
+        assert shard.store.get_or_create_session(source).session_id != old.session_id
+    finally:
+        _unregister("yuanbao")
+
+
+@pytest.mark.asyncio
+async def test_a_standalone_era_topic_binding_never_rebinds_to_another_namespaces_route(shard):
+    """A bot that ran standalone bound its topics under ``agent:main:`` keys in its own state.db; the launch
+    bot may route the same key. The profile's reset drops such a binding, never points it at that route."""
+    old = _routed(shard, "alpha", TOPIC)
+    launch = _routed(shard, None, TOPIC)
+    _own(shard, "alpha").routing.bind_topic(chat_id=CHAT, thread_id=TOPIC, user_id=CHAT, session_key=_key(None, TOPIC),
+                                            session_id=old, profile_name="default")
+    request = _request(shard.homes["alpha"])
+
+    await apply_profile_sessions_reset_request(_runner(shard), "alpha", shard.homes["alpha"])
+
+    assert not request.exists()
+    assert _own(shard, "alpha").routing.get_topic_binding(chat_id=CHAT, thread_id=TOPIC, profile_name="default") is None
+    assert shard.store.peek_session_id(_key(None, TOPIC)) == launch
+    assert session_row(_own(shard, None), launch)["ended_at"] is None

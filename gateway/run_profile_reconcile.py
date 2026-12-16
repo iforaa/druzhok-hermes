@@ -325,8 +325,6 @@ class GatewayProfileReconcileMixin(GatewayPlatformReconcileMixin):
                 continue
             unpark_profile(self, name)
             current[name] = live[name]
-            # Fork: the profile's own sessions-reset request, before any of its adapters can route a message.
-            await apply_profile_sessions_reset_request(self, name, live[name])
         claimed = self._live_resource_claims(active)
         transient_failed = set()
         config_parked = set()
@@ -492,6 +490,9 @@ class GatewayProfileReconcileMixin(GatewayPlatformReconcileMixin):
         except (OwnershipConflict, OSError) as exc:
             logger.error("[MULTIPLEX] Profile '%s' not served: %s", name, exc)
             return f"home owned by another gateway: {exc}"
+        # Fork: the profile's own sessions-reset request, once its home is ours and before its authority
+        # exists: until then nothing can admit, recover or route a message of it (never raises).
+        await apply_profile_sessions_reset_request(self, name, home)
         if getattr(self, "session_authorities", None) is None:
             return None
         try:
